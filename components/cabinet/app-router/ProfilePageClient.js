@@ -10,6 +10,7 @@ import CabinetInputField from '@components/cabinet/CabinetInputField'
 import CabinetSelectField from '@components/cabinet/CabinetSelectField'
 import CabinetTextareaField from '@components/cabinet/CabinetTextareaField'
 import FormSectionCard from '@components/cabinet/FormSectionCard'
+import ProfileChangePasswordModal from '@components/cabinet/app-router/ProfileChangePasswordModal'
 import ImagesInput from '@components/cabinet/ImagesInput'
 import NeonCheckbox from '@components/NeonCheckbox'
 import FeedbackToast from '@components/FeedbackToast'
@@ -53,6 +54,8 @@ const ProfilePage = ({ initialProfile }) => {
     error: null,
   })
   const [isPhoneModalOpen, setIsPhoneModalOpen] = useState(false)
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
   const [phoneDraft, setPhoneDraft] = useState('')
   const [phoneVerifyCallId, setPhoneVerifyCallId] = useState(null)
   const [phoneVerifyAuthPhone, setPhoneVerifyAuthPhone] = useState(null)
@@ -69,6 +72,7 @@ const ProfilePage = ({ initialProfile }) => {
   const [locationSaveError, setLocationSaveError] = useState(null)
   const phoneCheckInFlightRef = useRef(false)
   const phoneVerificationGenerationRef = useRef(0)
+  const passwordTriggerRef = useRef(null)
   const effectiveRole = session?.user?.role ?? 'client'
   const pushLocation =
     typeof session?.user?.location === 'string' ? session.user.location : null
@@ -736,6 +740,22 @@ const ProfilePage = ({ initialProfile }) => {
     [subscribePush, unsubscribePush],
   )
 
+  const openPasswordModal = (event) => {
+    passwordTriggerRef.current = event.currentTarget
+    setPasswordChanged(false)
+    setIsPasswordModalOpen(true)
+  }
+
+  const closePasswordModal = () => {
+    setIsPasswordModalOpen(false)
+    passwordTriggerRef.current?.focus()
+  }
+
+  const handlePasswordChanged = () => {
+    closePasswordModal()
+    setPasswordChanged(true)
+  }
+
   return (
     <>
       <CabinetLayout
@@ -806,6 +826,21 @@ const ProfilePage = ({ initialProfile }) => {
                 </CabinetButton>
               </div>
             </div>
+            {initialProfile?.canChangePassword ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <CabinetButton
+                  type="button"
+                  variant="secondary"
+                  tone="brand"
+                  onClick={openPasswordModal}
+                >
+                  Изменить пароль
+                </CabinetButton>
+                <p className="text-sm text-emerald-700 dark:text-emerald-300" role="status">
+                  {passwordChanged ? 'Пароль изменён.' : null}
+                </p>
+              </div>
+            ) : null}
             <CabinetSelectField
               id="profile-location"
               label="Город участия"
@@ -958,6 +993,12 @@ const ProfilePage = ({ initialProfile }) => {
         </FormSectionCard>
       </CabinetLayout>
       <FeedbackToast event={toastEvent} />
+      {isPasswordModalOpen ? (
+        <ProfileChangePasswordModal
+          onClose={closePasswordModal}
+          onSuccess={handlePasswordChanged}
+        />
+      ) : null}
       <Modal
         isOpen={isPhoneModalOpen}
         onClose={closePhoneModal}
@@ -1140,6 +1181,7 @@ ProfilePage.propTypes = {
     username: PropTypes.string,
     photoUrl: PropTypes.string,
     phone: PropTypes.string,
+    canChangePassword: PropTypes.bool,
     about: PropTypes.string,
     preferences: PropTypes.arrayOf(PropTypes.string),
     adminEventPushLocations: PropTypes.arrayOf(PropTypes.string),

@@ -1,4 +1,5 @@
 import dbConnectGlobal from '@utils/dbConnectGlobal'
+import normalizeAuthPhone from '@helpers/normalizeAuthPhone'
 import normalizeUserProfile from '@helpers/normalizeUserProfile'
 
 const toFiniteNumberOrNull = (value) => {
@@ -79,6 +80,7 @@ export const loadCabinetAppProfile = async (session) => {
       username: 1,
       photoUrl: 1,
       phone: 1,
+      passwordHash: 1,
       about: 1,
       preferences: 1,
       role: 1,
@@ -109,5 +111,13 @@ export const loadCabinetAppProfile = async (session) => {
     })
   }
 
-  return normalizeUserProfile(userDoc)
+  return {
+    ...normalizeUserProfile(userDoc),
+    canChangePassword: Boolean(
+      !session?.user?.isDeveloperImpersonating &&
+      !session?.user?.isTestAuth &&
+      normalizeAuthPhone(userDoc.phone) &&
+      userDoc.passwordHash,
+    ),
+  }
 }

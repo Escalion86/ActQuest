@@ -93,7 +93,7 @@ export async function POST(request) {
         },
       },
       { returnDocument: 'after' },
-    ).lean()
+    ).select('-passwordHash').lean()
 
     await PhoneVerifications.deleteMany({ phone, flow: FLOW })
 

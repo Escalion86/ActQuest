@@ -96,6 +96,7 @@ export async function PUT(request) {
     const updatedUser = await globalDb
       .model('Users')
       .findOneAndUpdate(filter, { $set: payload }, { returnDocument: 'after' })
+      .select('-passwordHash')
       .lean()
 
     if (!updatedUser) {
