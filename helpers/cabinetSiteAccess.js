@@ -3,4 +3,5 @@ export const defaultSiteAccess = {
   allowSiteRegistration: true,
   allowSmsVerification: true,
   enableVkOneTap: true,
+  enableYandexId: false,
 }

@@ -9,6 +9,7 @@ const siteSettingsSchema = {
   phoneVerificationPrimaryMethod: { type: String, enum: ['call', 'sms'], default: 'call' },
   assistantAiEnabled: { type: Boolean, default: false },
   enableVkOneTap: { type: Boolean, default: true },
+  enableYandexId: { type: Boolean, default: false },
 }
 
 export default siteSettingsSchema

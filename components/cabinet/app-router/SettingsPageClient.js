@@ -90,6 +90,7 @@ const SettingsPage = ({ initialSiteSettings, session: initialSession }) => {
       allowSiteRegistration: Boolean(siteSettings?.allowSiteRegistration),
       allowSmsVerification: Boolean(siteSettings?.allowSmsVerification),
       enableVkOneTap: Boolean(siteSettings?.enableVkOneTap),
+      enableYandexId: siteSettings?.enableYandexId === true,
     }
 
     try {
@@ -202,7 +203,7 @@ const SettingsPage = ({ initialSiteSettings, session: initialSession }) => {
                     Включить авторизацию на сайте
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-300">
-                    Отключение заблокирует вход по телефону и через VK.
+                    Отключение заблокирует вход по телефону, через VK и Яндекс ID.
                   </p>
                 </div>
               )}
@@ -239,6 +240,24 @@ const SettingsPage = ({ initialSiteSettings, session: initialSession }) => {
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-300">
                     Управляет отображением и доступностью входа через VK One Tap.
+                  </p>
+                </div>
+              )}
+            />
+
+            <NeonCheckbox
+              id="settings-enable-yandex-id"
+              checked={siteSettings.enableYandexId === true}
+              onChange={(event) => handleSettingsChange('enableYandexId', event.target.checked)}
+              className="w-full items-start justify-between gap-4"
+              boxAfter
+              label={(
+                <div>
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                    Включить вход через Яндекс ID
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-300">
+                    Кнопка появится на странице входа после настройки приложения Яндекс ID.
                   </p>
                 </div>
               )}
@@ -291,6 +310,7 @@ SettingsPage.propTypes = {
     allowSiteRegistration: PropTypes.bool,
     allowSmsVerification: PropTypes.bool,
     enableVkOneTap: PropTypes.bool,
+    enableYandexId: PropTypes.bool,
   }),
 }
 

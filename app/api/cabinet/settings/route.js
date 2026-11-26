@@ -69,6 +69,9 @@ const resolvePayload = (rawBody) => {
     allowSiteRegistration: Boolean(body?.allowSiteRegistration),
     allowSmsVerification: Boolean(body?.allowSmsVerification),
     enableVkOneTap: Boolean(body?.enableVkOneTap),
+    ...(typeof body?.enableYandexId === 'boolean'
+      ? { enableYandexId: body.enableYandexId }
+      : {}),
   }
 }
 

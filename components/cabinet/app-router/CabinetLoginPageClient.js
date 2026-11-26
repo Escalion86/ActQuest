@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { signIn, useSession } from 'next-auth/react'
+import PropTypes from 'prop-types'
 import NoticeBanner from '@components/NoticeBanner'
 import AuthSplitLayout from '@components/cabinet/auth/AuthSplitLayout'
 
@@ -26,6 +27,28 @@ const defaultLocation =
 const isVkDebugEnabled =
   process.env.NEXT_PUBLIC_VK_AUTH_DEBUG === 'true' ||
   process.env.NEXT_PUBLIC_VK_DEBUG_LOGS === 'true'
+
+const yandexAuthFallbackMessage =
+  'Не удалось войти через Яндекс ID. Попробуйте ещё раз или войдите по телефону и паролю.'
+const yandexAuthErrors = new Map([
+  [
+    'YANDEX_PHONE_REQUIRED',
+    'Разрешите Яндекс ID передать номер телефона или войдите по телефону и паролю.',
+  ],
+  [
+    'YANDEX_ACCOUNT_NOT_FOUND',
+    'В ActQuest нет аккаунта с номером из Яндекс ID. Зарегистрируйтесь или войдите с другим номером.',
+  ],
+  [
+    'YANDEX_ACCOUNT_CONFLICT',
+    'Не удалось связать Яндекс ID с аккаунтом ActQuest. Войдите по телефону и паролю.',
+  ],
+  ['YANDEX_AUTH_DISABLED', 'Вход через Яндекс ID сейчас недоступен.'],
+  ['YANDEX_AUTH_FAILED', yandexAuthFallbackMessage],
+  ['OAuthCallback', yandexAuthFallbackMessage],
+  ['OAuthSignin', yandexAuthFallbackMessage],
+  ['Callback', yandexAuthFallbackMessage],
+])
 
 const mapPasswordSignInError = (errorCode) => {
   if (!errorCode) {
@@ -65,6 +88,7 @@ const summarizeVkMessageData = (data) => {
 
 const CabinetLoginPage = ({
   authCallbackUrl,
+  isYandexAuthConfigured,
   isVkAuthVisible,
   vkidAppId,
   vkidCallbackUrl,
@@ -76,6 +100,7 @@ const CabinetLoginPage = ({
   const searchParams = useSearchParams()
   const [authError, setAuthError] = useState(null)
   const [isAuthenticating, setIsAuthenticating] = useState(false)
+  const [hasYandexStartError, setHasYandexStartError] = useState(false)
   const [isClient, setIsClient] = useState(false)
   const [isVkIdReady, setIsVkIdReady] = useState(false)
   const [vkError, setVkError] = useState(null)
@@ -111,6 +136,15 @@ const CabinetLoginPage = ({
   const isAuthResolvedAsGuest = status === 'unauthenticated'
   const isVkLoginOptionVisible =
     isAuthResolvedAsGuest && isVkSignInEnabled && Boolean(vkidAppId)
+  const isYandexLoginOptionVisible =
+    isAuthResolvedAsGuest &&
+    isYandexAuthConfigured &&
+    siteAccess.allowSiteAuth &&
+    siteAccess.enableYandexId === true
+  const yandexErrorCode = searchParams?.get('error')
+  const yandexAuthError = hasYandexStartError
+    ? yandexAuthFallbackMessage
+    : yandexAuthErrors.get(yandexErrorCode)
   const shouldShowRegisterCtaForAuthError = Boolean(
     authError &&
       typeof authError === 'string' &&
@@ -171,6 +205,7 @@ const CabinetLoginPage = ({
             allowSiteAuth: Boolean(json.data.allowSiteAuth),
             allowSiteRegistration: Boolean(json.data.allowSiteRegistration),
             enableVkOneTap: Boolean(json.data.enableVkOneTap),
+            enableYandexId: json.data.enableYandexId === true,
           })
           return
         }
@@ -374,6 +409,29 @@ const CabinetLoginPage = ({
   useEffect(() => {
     handleVkAuthRef.current = handleVkAuth
   }, [handleVkAuth])
+
+  const handleYandexSignIn = async () => {
+    if (
+      !isYandexLoginOptionVisible ||
+      isAuthenticatingRef.current ||
+      vkAuthInFlightRef.current
+    ) {
+      return
+    }
+
+    isAuthenticatingRef.current = true
+    setIsAuthenticating(true)
+    setHasYandexStartError(false)
+
+    try {
+      await signIn('yandex', { callbackUrl: effectiveCallbackUrl })
+    } catch {
+      setHasYandexStartError(true)
+    } finally {
+      isAuthenticatingRef.current = false
+      setIsAuthenticating(false)
+    }
+  }
 
   const handlePhoneAuthSubmit = useCallback(
     async (event) => {
@@ -742,9 +800,6 @@ const CabinetLoginPage = ({
         description="В кабинете вы выбираете игру, собираете команду и отслеживаете участие в одном месте. Подходит и для новых игроков, и для тех, кто уже регулярно выходит на квесты."
         stepTexts={[
           'Авторизуйтесь, чтобы открыть доступ к играм и командам.',
-          isVkAuthVisible
-            ? 'Войдите через VK ID или по номеру телефона и паролю.'
-            : 'Войдите по номеру телефона и паролю.',
           'Переходите в кабинет: выбирайте игру, собирайте друзей и выходите на маршрут.',
         ]}
       >
@@ -775,6 +830,23 @@ const CabinetLoginPage = ({
               </div>
             ) : null}
 
+            {isYandexLoginOptionVisible ? (
+              <button
+                type="button"
+                onClick={handleYandexSignIn}
+                disabled={isAuthenticating || isSiteAccessLoading}
+                className="min-h-11 w-full cursor-pointer rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D1FF] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Войти с Яндекс ID
+              </button>
+            ) : null}
+
+            {isAuthResolvedAsGuest && !isAuthenticating && yandexAuthError ? (
+              <NoticeBanner tone="error" variant="neon">
+                <div role="alert">{yandexAuthError}</div>
+              </NoticeBanner>
+            ) : null}
+
             {!siteAccess.allowSiteAuth ? (
               <NoticeBanner tone="warning" variant="neon">
                 Авторизация временно отключена, ведутся работы.
@@ -788,7 +860,7 @@ const CabinetLoginPage = ({
             ) : null}
 
             <div className="w-full text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#9fd9ff]">
-              {isVkLoginOptionVisible
+              {isVkLoginOptionVisible || isYandexLoginOptionVisible
                 ? 'или войдите по номеру телефона'
                 : 'войдите по номеру телефона'}
             </div>
@@ -837,7 +909,9 @@ const CabinetLoginPage = ({
                       href={`/cabinet/register?callbackUrl=${encodeURIComponent(effectiveCallbackUrl)}`}
                       className="inline-flex items-center justify-center w-full px-4 py-3 text-sm font-semibold border rounded-xl border-[#7A00FF]/45 text-[#d9c8ff] hover:bg-[#7A00FF]/12"
                     >
-                      Я не зарегистрирован
+                      {yandexErrorCode === 'YANDEX_ACCOUNT_NOT_FOUND'
+                        ? 'Зарегистрироваться по телефону'
+                        : 'Я не зарегистрирован'}
                     </Link>
                   ) : (
                     <NoticeBanner centered variant="neon">
@@ -920,6 +994,15 @@ const CabinetLoginPage = ({
       </AuthSplitLayout>
     </>
   )
+}
+
+CabinetLoginPage.propTypes = {
+  authCallbackUrl: PropTypes.string,
+  isYandexAuthConfigured: PropTypes.bool.isRequired,
+  isVkAuthVisible: PropTypes.bool,
+  vkidAppId: PropTypes.number,
+  vkidCallbackUrl: PropTypes.string,
+  vkidScope: PropTypes.string,
 }
 
 export default CabinetLoginPage

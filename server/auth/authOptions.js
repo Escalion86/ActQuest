@@ -8,6 +8,9 @@ import { getSiteAccessControlsByLocation } from '@helpers/siteAccessControls'
 import { exchangeVkCode, fetchVkUserInfo } from '@helpers/vkIdAuth'
 import resolveUserCityKey from '@helpers/resolveUserCityKey'
 import { getAuthSecret } from '@server/auth/authSecret'
+import authenticateYandexUser from '@server/auth/authenticateYandexUser'
+import { createYandexProvider, isYandexIdConfigured } from '@server/auth/yandexProvider'
+import { isSafeCabinetRedirect } from '@helpers/cabinetAuth'
 
 const isVkDebugEnabled =
   process.env.VK_AUTH_DEBUG === 'true' || process.env.VK_DEBUG_LOGS === 'true'
@@ -79,6 +82,29 @@ const normalizeLocation = (value) => {
   return trimmed || null
 }
 
+const getYandexErrorRedirect = async (error) => {
+  const params = new URLSearchParams({ error })
+  const cookieStore = await cookies()
+  const rawCallback =
+    cookieStore.get('__Secure-next-auth.callback-url')?.value ??
+    cookieStore.get('next-auth.callback-url')?.value
+  const base = process.env.NEXTAUTH_URL || 'http://localhost:3000'
+
+  if (rawCallback && URL.canParse(rawCallback, base)) {
+    const callback = new URL(rawCallback, base)
+    const path = `${callback.pathname}${callback.search}${callback.hash}`
+    if (
+      callback.origin === new URL(base).origin &&
+      !path.startsWith('//') &&
+      isSafeCabinetRedirect(path)
+    ) {
+      params.set('callbackUrl', path)
+    }
+  }
+
+  return `/cabinet/login?${params}`
+}
+
 export const authOptions = {
   session: {
     strategy: 'jwt',
@@ -90,6 +116,7 @@ export const authOptions = {
   },
   secret: getAuthSecret(),
   providers: [
+    ...(isYandexIdConfigured() ? [createYandexProvider()] : []),
     CredentialsProvider({
       id: 'telegram',
       name: 'Telegram',
@@ -308,6 +335,26 @@ export const authOptions = {
     }),
   ],
   callbacks: {
+    async signIn({ user, account, profile }) {
+      if (account?.provider !== 'yandex') return true
+
+      let result
+      try {
+        result = await authenticateYandexUser(profile)
+      } catch (error) {
+        console.error('Ошибка входа через Яндекс ID', {
+          name: error?.name,
+          code: error?.code,
+        })
+        return getYandexErrorRedirect('YANDEX_AUTH_FAILED')
+      }
+
+      if (result.error) return getYandexErrorRedirect(result.error)
+
+      // NextAuth использует этот профиль при выпуске JWT без адаптера.
+      Object.assign(user, result.user)
+      return true
+    },
     async jwt({ token, user, trigger, session }) {
       sessionDebugLog('nextauth:jwt:start', {
         hasUser: Boolean(user),
@@ -610,6 +657,9 @@ export const authOptions = {
         : normalizedSessionLocation ?? normalizedTokenLocation ?? null
       session.user.role = session.user.role ?? token.role ?? 'client'
       session.user.isTestAuth = Boolean(token.isTestAuth)
+      if (token.authMethod === 'yandex' && !isDeveloperImpersonating) {
+        session.user.authMethod = token.authMethod
+      }
 
       sessionDebugLog('nextauth:session:done', {
         sessionUserId:

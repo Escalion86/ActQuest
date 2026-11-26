@@ -6,6 +6,7 @@ export const SITE_ACCESS_DEFAULTS = {
   allowSiteRegistration: true,
   allowSmsVerification: true,
   enableVkOneTap: true,
+  enableYandexId: false,
 }
 
 const toBooleanOrDefault = (value, fallback) => {
@@ -31,6 +32,7 @@ export const normalizeSiteAccessControls = (doc = null) => ({
     doc?.enableVkOneTap,
     SITE_ACCESS_DEFAULTS.enableVkOneTap,
   ),
+  enableYandexId: doc?.enableYandexId === true,
 })
 
 export const getSiteAccessControlsByLocation = async (location) => {
@@ -49,6 +51,7 @@ export const getSiteAccessControlsByLocation = async (location) => {
         allowSiteRegistration: 1,
         allowSmsVerification: 1,
         enableVkOneTap: 1,
+        enableYandexId: 1,
       })
       .lean()
 

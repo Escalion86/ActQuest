@@ -60,6 +60,7 @@ const normalizeSiteSettings = (doc = null) => {
     phoneVerificationPrimaryMethod: settings.phoneVerificationPrimaryMethod === 'sms' ? 'sms' : 'call',
     assistantAiEnabled: settings.assistantAiEnabled === true,
     enableVkOneTap: toBooleanOrDefault(settings.enableVkOneTap, true),
+    enableYandexId: settings.enableYandexId === true,
   }
 }
 

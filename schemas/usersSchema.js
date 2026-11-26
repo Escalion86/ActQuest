@@ -11,6 +11,11 @@ const usersSchema = {
     required: false,
     default: null,
   },
+  yandexId: {
+    type: String,
+    default: null,
+    select: false,
+  },
   authMethod: {
     type: String,
     required: false,

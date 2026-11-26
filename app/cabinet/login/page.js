@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
 
 import { authOptions } from '@server/auth/authOptions'
+import { isYandexIdConfigured } from '@server/auth/yandexProvider'
 import {
   normalizeEnvUrl,
   parseVkAppId,
@@ -49,6 +50,7 @@ export default async function CabinetLoginPage({ searchParams }) {
     <CabinetLoginPageClient
       authCallbackUrl={callbackState.authCallbackUrl}
       authCallbackSource={callbackState.authCallbackSource}
+      isYandexAuthConfigured={isYandexIdConfigured()}
       isVkAuthVisible={isVkAuthVisible}
       vkidAppId={vkidAppId}
       vkidCallbackUrl={vkidCallbackUrl}
