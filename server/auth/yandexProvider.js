@@ -6,6 +6,9 @@ const userInfoUrl = 'https://login.yandex.ru/info?format=json'
 
 export const isYandexIdConfigured = () => Boolean(clientId && clientSecret)
 
+const profileText = (value) =>
+  typeof value === 'string' ? value.trim().slice(0, 200) : ''
+
 export const createYandexProvider = () =>
   YandexProvider({
     clientId,
@@ -13,7 +16,7 @@ export const createYandexProvider = () =>
     checks: ['state', 'pkce'],
     authorization: {
       url: 'https://oauth.yandex.ru/authorize',
-      params: { scope: 'login:default_phone' },
+      params: { scope: 'login:default_phone login:info login:avatar' },
     },
     client: { token_endpoint_auth_method: 'client_secret_post' },
     token: {
@@ -39,17 +42,34 @@ export const createYandexProvider = () =>
         })
         if (!response.ok) throw new Error('YANDEX_USERINFO_FAILED')
 
-        const { id, client_id: profileClientId, default_phone: phone } =
-          await response.json()
+        const profile = await response.json()
+        const { id, client_id: profileClientId } = profile ?? {}
         if (
           profileClientId !== provider.clientId ||
           typeof id !== 'string' ||
-          !/^\d+$/.test(id)
+          !/^\d{1,32}$/.test(id)
         ) {
           throw new Error('YANDEX_PROFILE_INVALID')
         }
 
-        return { id, phone: phone?.number }
+        const avatarId = profileText(profile.default_avatar_id)
+        const nameFromParts = [profile.first_name, profile.last_name]
+          .map(profileText)
+          .filter(Boolean)
+          .join(' ')
+        const name = profileText(profile.real_name) || profileText(nameFromParts) || profileText(profile.display_name)
+
+        return {
+          id,
+          phone: profile.default_phone?.number,
+          name,
+          login: profileText(profile.login) || null,
+          gender: ['male', 'female'].includes(profile.sex) ? profile.sex : null,
+          photoUrl:
+            profile.is_avatar_empty === false && /^[\w-]+(?:\/[\w-]+)*$/.test(avatarId)
+              ? `https://avatars.yandex.net/get-yapic/${avatarId}/islands-200`
+              : null,
+        }
       },
     },
     profile({ id }) {

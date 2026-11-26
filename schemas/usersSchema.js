@@ -16,6 +16,17 @@ const usersSchema = {
     default: null,
     select: false,
   },
+  yandexLogin: {
+    type: String,
+    default: null,
+    select: false,
+  },
+  gender: {
+    type: String,
+    enum: ['male', 'female', null],
+    default: null,
+    select: false,
+  },
   authMethod: {
     type: String,
     required: false,

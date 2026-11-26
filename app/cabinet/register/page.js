@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
 
 import { authOptions } from '@server/auth/authOptions'
+import { isYandexIdConfigured } from '@server/auth/yandexProvider'
+import { getYandexRegistrationProfile } from '@server/auth/yandexRegistration'
 import {
   normalizeEnvUrl,
   parseVkAppId,
@@ -50,12 +52,22 @@ export default async function CabinetRegisterPage({ searchParams }) {
     .trim()
     .toLowerCase()
   const authIntent = rawIntent === 'recovery' ? 'recovery' : 'register'
+  const isYandexRegistration =
+    authIntent === 'register' && pickFirst(resolvedSearchParams?.from) === 'yandex'
+  const profile = isYandexRegistration ? await getYandexRegistrationProfile() : null
+  const yandexProfile = profile
+    ? { phone: profile.phone, name: profile.name, photoUrl: profile.photoUrl }
+    : null
 
   return (
     <CabinetRegisterPageClient
+      key={isYandexRegistration ? 'yandex' : authIntent}
       authCallbackUrl={callbackState.authCallbackUrl}
       authIntent={authIntent}
       isVkAuthVisible={isVkAuthVisible}
+      isYandexAuthConfigured={isYandexIdConfigured()}
+      isYandexRegistration={isYandexRegistration}
+      yandexProfile={yandexProfile}
       vkidAppId={vkidAppId}
       vkidCallbackUrl={vkidCallbackUrl}
       vkidScope={vkidScope}

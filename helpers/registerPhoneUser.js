@@ -4,6 +4,7 @@ import upsertGlobalUser from '@helpers/upsertGlobalUser'
 import normalizeAuthPhone from '@helpers/normalizeAuthPhone'
 import { createPasswordHash, validatePassword } from '@helpers/passwordHash'
 import isMongoDuplicatePhoneError from '@helpers/isMongoDuplicatePhoneError'
+import ensureYandexIdIndex, { isDuplicateYandexId } from '@server/auth/ensureYandexIdIndex'
 
 const errorResponse = (code, message, details = null) => ({
   success: false,
@@ -22,7 +23,7 @@ const normalizeName = (value) => {
   return value.trim()
 }
 
-const registerPhoneUser = async ({ location, rawData }) => {
+const registerPhoneUser = async ({ location, rawData, yandexProfile = null }) => {
   if (!rawData) {
     return errorResponse('MISSING_PAYLOAD', 'Не получены данные регистрации.')
   }
@@ -68,7 +69,7 @@ const registerPhoneUser = async ({ location, rawData }) => {
     )
   }
 
-  const providedName = normalizeName(payload.name)
+  const providedName = normalizeName(yandexProfile?.name || payload.name)
   const globalDb = await dbConnectGlobal()
   if (!globalDb) {
     return errorResponse(
@@ -78,8 +79,9 @@ const registerPhoneUser = async ({ location, rawData }) => {
   }
 
   try {
-    const existingUser = await globalDb.model('Users').findOne({ phone }).lean()
-    if (existingUser?.passwordHash) {
+    const Users = globalDb.model('Users')
+    const existingUser = await Users.findOne({ phone }).lean()
+    if (existingUser && (yandexProfile || existingUser.passwordHash)) {
       return errorResponse(
         'ACCOUNT_ALREADY_REGISTERED',
         'Аккаунт с таким номером уже зарегистрирован. Войдите по паролю или через VK.',
@@ -98,12 +100,25 @@ const registerPhoneUser = async ({ location, rawData }) => {
       currentLocation: resolvedLocation,
     }
 
-    const user = await upsertGlobalUser({
-      phone,
-      updates,
-      authMethod: 'phone',
-      setOnInsert: { accountLocation: resolvedLocation },
-    })
+    let user
+    if (yandexProfile) {
+      await ensureYandexIdIndex(Users.collection)
+      user = await Users.create({
+        ...updates,
+        accountLocation: resolvedLocation,
+        yandexId: yandexProfile.id,
+        yandexLogin: yandexProfile.login,
+        gender: yandexProfile.gender,
+        photoUrl: yandexProfile.photoUrl,
+      })
+    } else {
+      user = await upsertGlobalUser({
+        phone,
+        updates,
+        authMethod: 'phone',
+        setOnInsert: { accountLocation: resolvedLocation },
+      })
+    }
 
     if (!user) {
       return errorResponse(
@@ -112,15 +127,17 @@ const registerPhoneUser = async ({ location, rawData }) => {
       )
     }
 
-    await syncLegacyUserByLocation({
-      location: resolvedLocation,
-      findQuery: { phone },
-      globalUserId: user._id,
-      updates: {
-        ...updates,
-        globalUserId: user._id.toString(),
-      },
-    })
+    if (!yandexProfile) {
+      await syncLegacyUserByLocation({
+        location: resolvedLocation,
+        findQuery: { phone },
+        globalUserId: user._id,
+        updates: {
+          ...updates,
+          globalUserId: user._id.toString(),
+        },
+      })
+    }
 
     return {
       success: true,
@@ -141,6 +158,13 @@ const registerPhoneUser = async ({ location, rawData }) => {
       },
     }
   } catch (error) {
+    if (yandexProfile && isDuplicateYandexId(error)) {
+      return errorResponse(
+        'YANDEX_ACCOUNT_CONFLICT',
+        'Этот Яндекс ID уже связан с аккаунтом ActQuest. Выберите другой Яндекс ID или продолжите регистрацию по телефону.',
+      )
+    }
+
     if (isMongoDuplicatePhoneError(error)) {
       return errorResponse(
         'ACCOUNT_ALREADY_REGISTERED',

@@ -10,6 +10,7 @@ import resolveUserCityKey from '@helpers/resolveUserCityKey'
 import { getAuthSecret } from '@server/auth/authSecret'
 import authenticateYandexUser from '@server/auth/authenticateYandexUser'
 import { createYandexProvider, isYandexIdConfigured } from '@server/auth/yandexProvider'
+import { storeYandexRegistrationProfile } from '@server/auth/yandexRegistration'
 import { isSafeCabinetRedirect } from '@helpers/cabinetAuth'
 
 const isVkDebugEnabled =
@@ -82,8 +83,8 @@ const normalizeLocation = (value) => {
   return trimmed || null
 }
 
-const getYandexErrorRedirect = async (error) => {
-  const params = new URLSearchParams({ error })
+const getYandexRedirect = async (pathname, query) => {
+  const params = new URLSearchParams(query)
   const cookieStore = await cookies()
   const rawCallback =
     cookieStore.get('__Secure-next-auth.callback-url')?.value ??
@@ -102,7 +103,7 @@ const getYandexErrorRedirect = async (error) => {
     }
   }
 
-  return `/cabinet/login?${params}`
+  return `${pathname}?${params}`
 }
 
 export const authOptions = {
@@ -341,15 +342,19 @@ export const authOptions = {
       let result
       try {
         result = await authenticateYandexUser(profile)
+        if (result.registrationProfile) {
+          await storeYandexRegistrationProfile(result.registrationProfile)
+          return getYandexRedirect('/cabinet/register', { from: 'yandex' })
+        }
       } catch (error) {
         console.error('Ошибка входа через Яндекс ID', {
           name: error?.name,
           code: error?.code,
         })
-        return getYandexErrorRedirect('YANDEX_AUTH_FAILED')
+        return getYandexRedirect('/cabinet/login', { error: 'YANDEX_AUTH_FAILED' })
       }
 
-      if (result.error) return getYandexErrorRedirect(result.error)
+      if (result.error) return getYandexRedirect('/cabinet/login', { error: result.error })
 
       // NextAuth использует этот профиль при выпуске JWT без адаптера.
       Object.assign(user, result.user)

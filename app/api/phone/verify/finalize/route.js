@@ -6,6 +6,10 @@ import registerPhoneUser from '@helpers/registerPhoneUser'
 import { getSiteAccessControlsByLocation } from '@helpers/siteAccessControls'
 import { createPasswordHash, validatePassword } from '@helpers/passwordHash'
 import logSiteEvent from '@helpers/logSiteEvent'
+import {
+  clearYandexRegistrationProfile,
+  getYandexRegistrationProfile,
+} from '@server/auth/yandexRegistration'
 
 const errorJson = (status, type, message) =>
   NextResponse.json(
@@ -76,6 +80,18 @@ export async function POST(request) {
       )
     }
 
+    let yandexProfile = null
+    if (flow === 'register' && body?.useYandexProfile === true) {
+      if (!controls.allowSiteAuth || !controls.enableYandexId) {
+        return errorJson(403, 'yandex', 'Регистрация через Яндекс ID сейчас недоступна.')
+      }
+
+      yandexProfile = await getYandexRegistrationProfile()
+      if (!yandexProfile || yandexProfile.phone !== phone) {
+        return errorJson(400, 'yandex', 'Начните регистрацию через Яндекс ID заново или продолжите по телефону.')
+      }
+    }
+
     const globalDb = await dbConnectGlobal()
     if (!globalDb) {
       return errorJson(
@@ -115,6 +131,7 @@ export async function POST(request) {
           phone,
           password,
         }),
+        yandexProfile,
       })
 
       if (!registerResult.success) {
@@ -126,7 +143,13 @@ export async function POST(request) {
         )
       }
 
-      await PhoneVerifications.deleteMany({ phone, flow })
+      const cleanup = [PhoneVerifications.deleteMany({ phone, flow })]
+      if (yandexProfile) cleanup.push(clearYandexRegistrationProfile())
+
+      const cleanupResults = await Promise.allSettled(cleanup)
+      if (cleanupResults.some(({ status }) => status === 'rejected')) {
+        console.error('Не удалось очистить временные данные регистрации')
+      }
 
       await logSiteEvent({
         db: globalDb,

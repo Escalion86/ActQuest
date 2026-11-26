@@ -4,12 +4,14 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { signIn, useSession } from 'next-auth/react'
+import PropTypes from 'prop-types'
 import NoticeBanner from '@components/NoticeBanner'
 import AuthSplitLayout from '@components/cabinet/auth/AuthSplitLayout'
 import AuthLocationSelect from '@components/cabinet/auth/AuthLocationSelect'
 
 import { defaultSiteAccess } from '@helpers/cabinetSiteAccess'
 import { extractRelativePath } from '@helpers/cabinetAuth'
+import getUserAvatarSrc from '@helpers/getUserAvatarSrc'
 import { formatPhoneInput, normalizePhoneForSubmit } from '@helpers/phoneInputMask'
 import { mapVkSignInError } from '@helpers/vkAuthErrors'
 import {
@@ -33,9 +35,12 @@ const CabinetRegisterPage = ({
   authCallbackUrl,
   authIntent,
   isVkAuthVisible,
+  isYandexAuthConfigured = false,
+  isYandexRegistration = false,
   vkidAppId,
   vkidCallbackUrl,
   vkidScope,
+  yandexProfile,
 }) => {
   const { data: session, status, update } = useSession()
   const router = useRouter()
@@ -45,7 +50,7 @@ const CabinetRegisterPage = ({
     () => (session?.user?.location ? session.user.location : ''),
   )
   const [registerStep, setRegisterStep] = useState('phone')
-  const [phoneInput, setPhoneInput] = useState('')
+  const [phoneInput, setPhoneInput] = useState(() => formatPhoneInput(yandexProfile?.phone))
   const [confirmedPhone, setConfirmedPhone] = useState('')
   const [passwordInput, setPasswordInput] = useState('')
   const [passwordRepeatInput, setPasswordRepeatInput] = useState('')
@@ -58,6 +63,7 @@ const CabinetRegisterPage = ({
   const [isSiteAccessLoading, setIsSiteAccessLoading] = useState(false)
   const [isVkIdReady, setIsVkIdReady] = useState(false)
   const [vkError, setVkError] = useState(null)
+  const [hasYandexStartError, setHasYandexStartError] = useState(false)
   const [phoneVerifyCallId, setPhoneVerifyCallId] = useState(null)
   const [phoneVerifyAuthPhone, setPhoneVerifyAuthPhone] = useState(null)
   const [phoneVerifyImageUrl, setPhoneVerifyImageUrl] = useState(null)
@@ -74,6 +80,7 @@ const CabinetRegisterPage = ({
   const phoneCheckInFlightRef = useRef(false)
   const phoneVerificationGenerationRef = useRef(0)
   const effectiveCallbackUrl = authCallbackUrl || '/cabinet'
+  const ordinaryRegistrationUrl = `/cabinet/register?callbackUrl=${encodeURIComponent(effectiveCallbackUrl)}`
   const currentPath = `${pathname || ''}${
     searchParams?.toString() ? `?${searchParams.toString()}` : ''
   }`
@@ -83,6 +90,8 @@ const CabinetRegisterPage = ({
     ? siteAccess.allowSiteAuth
     : siteAccess.allowSiteRegistration
   const isVkSignInEnabled =
+    !isRecoveryFlow &&
+    !isYandexRegistration &&
     status === 'unauthenticated' &&
     isVkAuthVisible &&
     siteAccess.allowSiteAuth &&
@@ -92,6 +101,16 @@ const CabinetRegisterPage = ({
     isPhoneStep && isVkSignInEnabled && Boolean(vkidAppId)
   const isPhoneVerificationStarted = Boolean(phoneVerifyCallId) || ['sms_pending', 'ok'].includes(phoneVerifyStatus)
   const isPhoneConfirmed = Boolean(confirmedPhone && phoneVerifyStatus === 'ok')
+  const shouldLoadYandexAccess =
+    !isRecoveryFlow && isYandexAuthConfigured && !isYandexRegistration
+  const isYandexRegisterOptionVisible =
+    shouldLoadYandexAccess &&
+    isPhoneStep &&
+    !isPhoneVerificationStarted &&
+    status === 'unauthenticated' &&
+    siteAccess.allowSiteAuth &&
+    siteAccess.allowSiteRegistration &&
+    siteAccess.enableYandexId === true
 
   useEffect(() => {
     setIsClient(true)
@@ -126,7 +145,7 @@ const CabinetRegisterPage = ({
   }, [location, isPhoneVerificationStarted, resetPhoneVerification])
 
   useEffect(() => {
-    if (!isClient || !location) {
+    if (!isClient || (!location && !shouldLoadYandexAccess)) {
       return undefined
     }
 
@@ -145,6 +164,7 @@ const CabinetRegisterPage = ({
             allowSiteRegistration: Boolean(json.data.allowSiteRegistration),
             allowSmsVerification: Boolean(json.data.allowSmsVerification),
             enableVkOneTap: Boolean(json.data.enableVkOneTap),
+            enableYandexId: json.data.enableYandexId === true,
           })
           return
         }
@@ -166,7 +186,7 @@ const CabinetRegisterPage = ({
     return () => {
       cancelled = true
     }
-  }, [isClient, location])
+  }, [isClient, location, shouldLoadYandexAccess])
 
   useEffect(() => {
     if (status !== 'authenticated' || !session) {
@@ -415,6 +435,28 @@ const CabinetRegisterPage = ({
     handleVkAuthRef.current = handleVkAuth
   }, [handleVkAuth])
 
+  const handleYandexSignIn = async () => {
+    if (
+      !isYandexRegisterOptionVisible ||
+      isSubmittingRef.current ||
+      vkAuthInFlightRef.current
+    ) {
+      return
+    }
+
+    isSubmittingRef.current = true
+    setIsSubmitting(true)
+    setHasYandexStartError(false)
+    try {
+      await signIn('yandex', { callbackUrl: effectiveCallbackUrl })
+    } catch {
+      setHasYandexStartError(true)
+    } finally {
+      isSubmittingRef.current = false
+      setIsSubmitting(false)
+    }
+  }
+
   useEffect(() => {
     if (
       !isPhoneStep ||
@@ -563,6 +605,7 @@ const CabinetRegisterPage = ({
             password: passwordInput,
             flow: flowType,
             location,
+            ...(yandexProfile ? { useYandexProfile: true } : {}),
           }),
         })
         const json = await response.json()
@@ -650,6 +693,7 @@ const CabinetRegisterPage = ({
       startPhoneVerification,
       smsCode,
       updateSession,
+      yandexProfile,
     ],
   )
 
@@ -826,6 +870,30 @@ const CabinetRegisterPage = ({
     vkidScope,
   ])
 
+  if (isYandexRegistration && !yandexProfile) {
+    return (
+      <AuthSplitLayout
+        variant="neon"
+        showLabel={false}
+        hideIntroOnMobile
+        title="Регистрация в ActQuest"
+        description="Создайте аккаунт, чтобы участвовать в городских квестах."
+        stepTexts={[]}
+      >
+        <h2 className="text-center text-2xl font-semibold text-white">Регистрация</h2>
+        <NoticeBanner className="mt-6" tone="warning" variant="neon">
+          Срок действия данных из Яндекс ID истёк. Начните регистрацию заново.
+        </NoticeBanner>
+        <Link
+          href={ordinaryRegistrationUrl}
+          className="mt-4 inline-flex text-sm font-semibold text-[#8fdcff] hover:underline"
+        >
+          Вернуться к регистрации
+        </Link>
+      </AuthSplitLayout>
+    )
+  }
+
   return (
     <>
 <AuthSplitLayout
@@ -840,7 +908,7 @@ const CabinetRegisterPage = ({
         description={
           isRecoveryFlow
             ? 'Восстановление состоит из двух шагов: подтвердите номер телефона и задайте новый пароль.'
-            : 'Регистрация состоит из двух шагов: сначала номер телефона, затем установка пароля. Вход через VK One Tap также доступен и работает как регистрация/авторизация по номеру.'
+            : 'Подтвердите номер телефона и задайте пароль для входа в кабинет.'
         }
         stepTexts={[
           isRecoveryFlow
@@ -848,7 +916,7 @@ const CabinetRegisterPage = ({
             : 'Выберите регион, в котором хотите играть.',
           isRecoveryFlow
             ? 'Введите номер телефона, привязанный к вашему аккаунту.'
-            : 'Введите номер телефона или продолжите через VK ID.',
+            : 'Подтвердите номер телефона.',
           isRecoveryFlow
             ? 'Придумайте новый пароль и продолжите вход.'
             : 'Задайте пароль и переходите в личный кабинет.',
@@ -861,15 +929,42 @@ const CabinetRegisterPage = ({
           {isPhoneStep
             ? isRecoveryFlow
               ? 'Шаг 1: подтвердите номер телефона, который привязан к вашему аккаунту.'
-              : isVkRegisterOptionVisible
-              ? 'Шаг 1: укажите номер телефона или выберите VK ID.'
-              : 'Шаг 1: Выберите игровой регион и укажите ваш номер телефона.'
+              : yandexProfile
+                ? 'Шаг 1: выберите город и подтвердите номер из Яндекс ID.'
+                : 'Шаг 1: выберите город и способ регистрации.'
             : isRecoveryFlow
               ? 'Шаг 2: придумайте новый пароль для входа.'
               : 'Шаг 2: придумайте пароль для входа по номеру телефона.'}
         </p>
 
         <div className="mt-6 space-y-4">
+          {yandexProfile ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3">
+                <img
+                  src={getUserAvatarSrc(yandexProfile)}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="size-11 shrink-0 rounded-full border border-slate-700 object-cover"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs text-slate-400">Яндекс ID</div>
+                  {yandexProfile.name ? (
+                    <div className="break-words text-sm font-semibold text-white">
+                      {yandexProfile.name}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <Link
+                href={ordinaryRegistrationUrl}
+                className="inline-flex text-sm font-semibold text-[#8fdcff] hover:underline"
+              >
+                Зарегистрироваться с другим номером
+              </Link>
+            </div>
+          ) : null}
+
           {!isRecoveryFlow ? (
             <AuthLocationSelect
               location={location}
@@ -897,7 +992,7 @@ const CabinetRegisterPage = ({
           ) : null}
 
           <div className="flex flex-col items-center gap-4">
-            {isVkRegisterOptionVisible && !isRecoveryFlow ? (
+            {isVkRegisterOptionVisible ? (
               <div className="w-full">
                 <div className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                   Регистрация / вход через VK ID
@@ -911,9 +1006,28 @@ const CabinetRegisterPage = ({
               </div>
             ) : null}
 
+            {isYandexRegisterOptionVisible ? (
+              <button
+                type="button"
+                onClick={handleYandexSignIn}
+                disabled={isSubmitting || isSiteAccessLoading}
+                className="min-h-11 w-full cursor-pointer rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D1FF] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Продолжить с Яндекс ID
+              </button>
+            ) : null}
+
+            {hasYandexStartError ? (
+              <NoticeBanner tone="error" variant="neon">
+                <div role="alert">
+                  Не удалось продолжить с Яндекс ID. Попробуйте ещё раз или зарегистрируйтесь по телефону.
+                </div>
+              </NoticeBanner>
+            ) : null}
+
             <div className="w-full text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#9fd9ff]">
               {isPhoneStep
-                ? isVkRegisterOptionVisible
+                ? isVkRegisterOptionVisible || isYandexRegisterOptionVisible
                   ? 'или продолжите по номеру телефона'
                   : 'продолжите по номеру телефона'
                 : 'создайте пароль для входа по номеру телефона'}
@@ -923,12 +1037,14 @@ const CabinetRegisterPage = ({
               className="w-full p-4 space-y-3 border rounded-xl border-[#00D1FF]/30 bg-[#090018]/70"
               onSubmit={handleRegister}
             >
-              <label className="block text-sm font-semibold text-[#bfeeff]">
+              <label htmlFor="cabinet-register-phone" className="block text-sm font-semibold text-[#bfeeff]">
                 Телефон
               </label>
                 <input
+                  id="cabinet-register-phone"
                   type="tel"
                 value={phoneInput}
+                  readOnly={Boolean(yandexProfile)}
                 onChange={(event) =>
                   setPhoneInput(formatPhoneInput(event.target.value))
                 }
@@ -1119,7 +1235,7 @@ const CabinetRegisterPage = ({
                   disabled={isSubmitting}
                   className="w-full cursor-pointer px-4 py-3 text-sm font-semibold border rounded-xl border-[#7A00FF]/45 text-[#d9c8ff] hover:bg-[#7A00FF]/12 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Изменить номер телефона
+                  {yandexProfile ? 'Начать подтверждение заново' : 'Изменить номер телефона'}
                 </button>
               ) : null}
               {isPhoneStep && isPhoneVerificationStarted ? (
@@ -1129,7 +1245,7 @@ const CabinetRegisterPage = ({
                   disabled={isSubmitting}
                   className="w-full cursor-pointer px-4 py-3 text-sm font-semibold border rounded-xl border-[#7A00FF]/45 text-[#d9c8ff] hover:bg-[#7A00FF]/12 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Изменить номер телефона
+                  {yandexProfile ? 'Начать подтверждение заново' : 'Изменить номер телефона'}
                 </button>
               ) : null}
             </form>
@@ -1166,7 +1282,7 @@ const CabinetRegisterPage = ({
                   ) : null}
                   {showRegisterCtaForMissingPhone ? (
                     <Link
-                      href={`/cabinet/register?callbackUrl=${encodeURIComponent(effectiveCallbackUrl)}`}
+                      href={ordinaryRegistrationUrl}
                       className="inline-flex cursor-pointer items-center justify-center px-3 py-2 text-xs font-semibold border rounded-lg border-[#ff4d6d]/45 text-[#ffd4de] hover:bg-[#ff4d6d]/20"
                     >
                       Перейти к регистрации
@@ -1183,6 +1299,22 @@ const CabinetRegisterPage = ({
       </AuthSplitLayout>
     </>
   )
+}
+
+CabinetRegisterPage.propTypes = {
+  authCallbackUrl: PropTypes.string,
+  authIntent: PropTypes.oneOf(['register', 'recovery']),
+  isVkAuthVisible: PropTypes.bool,
+  isYandexAuthConfigured: PropTypes.bool,
+  isYandexRegistration: PropTypes.bool,
+  vkidAppId: PropTypes.number,
+  vkidCallbackUrl: PropTypes.string,
+  vkidScope: PropTypes.string,
+  yandexProfile: PropTypes.shape({
+    phone: PropTypes.number.isRequired,
+    name: PropTypes.string,
+    photoUrl: PropTypes.string,
+  }),
 }
 
 export default CabinetRegisterPage

@@ -2,33 +2,10 @@ import normalizeAuthPhone from '@helpers/normalizeAuthPhone'
 import resolveUserCityKey from '@helpers/resolveUserCityKey'
 import { getSiteAccessControlsByLocation } from '@helpers/siteAccessControls'
 import dbConnectGlobal from '@utils/dbConnectGlobal'
+import ensureYandexIdIndex, { isDuplicateYandexId } from '@server/auth/ensureYandexIdIndex'
 
 const userFields =
   '+yandexId telegramId vkId phone role name username photoUrl languageCode isPremium currentLocation accountLocation'
-const yandexIndexes = new WeakMap()
-
-function ensureYandexIdIndex(collection) {
-  if (!yandexIndexes.has(collection)) {
-    yandexIndexes.set(
-      collection,
-      collection
-        .createIndex(
-          { yandexId: 1 },
-          {
-            name: 'uniq_users_yandex_id',
-            unique: true,
-            partialFilterExpression: { yandexId: { $type: 'string' } },
-          },
-        )
-        .catch((error) => {
-          yandexIndexes.delete(collection)
-          throw error
-        }),
-    )
-  }
-
-  return yandexIndexes.get(collection)
-}
 
 export default async function authenticateYandexUser(profile) {
   const controls = await getSiteAccessControlsByLocation(null)
@@ -45,7 +22,13 @@ export default async function authenticateYandexUser(profile) {
 
   const Users = db.model('Users')
   const matches = await Users.find({ phone }).select(userFields).limit(2).lean()
-  if (matches.length === 0) return { error: 'YANDEX_ACCOUNT_NOT_FOUND' }
+  if (matches.length === 0) {
+    if (await Users.exists({ yandexId })) return { error: 'YANDEX_ACCOUNT_CONFLICT' }
+    return {
+      error: 'YANDEX_ACCOUNT_NOT_FOUND',
+      registrationProfile: controls.allowSiteRegistration ? { ...profile, phone } : null,
+    }
+  }
 
   let [user] = matches
   if (matches.length > 1 || (user.yandexId && user.yandexId !== yandexId)) {
@@ -62,7 +45,7 @@ export default async function authenticateYandexUser(profile) {
         { returnDocument: 'after' },
       ).select(userFields).lean()
     } catch (error) {
-      if (error?.code === 11000 && error.keyPattern?.yandexId === 1) {
+      if (isDuplicateYandexId(error)) {
         return { error: 'YANDEX_ACCOUNT_CONFLICT' }
       }
       throw error
