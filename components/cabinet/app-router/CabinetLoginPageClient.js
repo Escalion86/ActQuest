@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import Image from 'next/image'
 import Link from 'next/link'
 import { signIn, useSession } from 'next-auth/react'
 import PropTypes from 'prop-types'
@@ -30,6 +31,8 @@ const isVkDebugEnabled =
 
 const yandexAuthFallbackMessage =
   'Не удалось войти через Яндекс ID. Попробуйте ещё раз или войдите по телефону и паролю.'
+const providerFrameClassName = 'w-full min-w-0 rounded-3xl border px-3 pb-3 pt-2'
+const providerLegendClassName = 'mx-auto px-2 text-center text-sm font-semibold'
 const yandexAuthErrors = new Map([
   [
     'YANDEX_PHONE_REQUIRED',
@@ -809,17 +812,17 @@ const CabinetLoginPage = ({
         <div className="mt-6 space-y-4">
           <div className="flex flex-col items-center gap-4">
             {isVkLoginOptionVisible ? (
-              <div className="w-full">
-                <div className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  Войти через VK ID
-                </div>
+              <fieldset className={`${providerFrameClassName} border-[#2688FF]/55`}>
+                <legend className={`${providerLegendClassName} text-[#B8D9FF]`}>
+                  Войти через ВКонтакте
+                </legend>
                 <div ref={vkIdWidgetContainerRef} className="w-full" />
                 {!isVkIdReady ? (
                   <div className="flex items-center justify-center h-6 mt-2 text-xs text-slate-500">
                     Загрузка VK One Tap...
                   </div>
                 ) : null}
-              </div>
+              </fieldset>
             ) : isAuthResolvedAsGuest && isVkSignInEnabled ? (
               <div className="px-4 py-3 text-xs text-center text-slate-500 bg-slate-100 rounded-xl">
                 Проверьте переменную{' '}
@@ -831,14 +834,26 @@ const CabinetLoginPage = ({
             ) : null}
 
             {isYandexLoginOptionVisible ? (
-              <button
-                type="button"
-                onClick={handleYandexSignIn}
-                disabled={isAuthenticating || isSiteAccessLoading}
-                className="min-h-11 w-full cursor-pointer rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D1FF] disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Войти с Яндекс ID
-              </button>
+              <fieldset className={`${providerFrameClassName} border-[#FC3F1D]/60`}>
+                <legend className={`${providerLegendClassName} text-[#FFD3CC]`}>
+                  Яндекс ID
+                </legend>
+                <button
+                  type="button"
+                  onClick={handleYandexSignIn}
+                  disabled={isAuthenticating || isSiteAccessLoading}
+                  className="relative flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-white px-9 py-2.5 text-center text-sm font-semibold text-black transition-colors duration-150 enabled:hover:bg-[#F2F2F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FC3F1D] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Image
+                    src="/img/auth/yandex-sign.svg"
+                    alt=""
+                    width={24}
+                    height={24}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full"
+                  />
+                  Войти с Яндекс ID
+                </button>
+              </fieldset>
             ) : null}
 
             {isAuthResolvedAsGuest && !isAuthenticating && yandexAuthError ? (
