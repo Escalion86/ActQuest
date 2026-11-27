@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import Image from 'next/image'
 import Link from 'next/link'
 import { signIn, useSession } from 'next-auth/react'
 import PropTypes from 'prop-types'
 import NoticeBanner from '@components/NoticeBanner'
+import AuthProviderGroup from '@components/cabinet/auth/AuthProviderGroup'
 import AuthSplitLayout from '@components/cabinet/auth/AuthSplitLayout'
+import YandexAuthButton from '@components/cabinet/auth/YandexAuthButton'
 
 import { defaultSiteAccess } from '@helpers/cabinetSiteAccess'
 import {
@@ -31,8 +32,6 @@ const isVkDebugEnabled =
 
 const yandexAuthFallbackMessage =
   'Не удалось войти через Яндекс ID. Попробуйте ещё раз или войдите по телефону и паролю.'
-const providerFrameClassName = 'w-full min-w-0 rounded-3xl border px-3 pb-3 pt-2'
-const providerLegendClassName = 'mx-auto px-2 text-center text-sm font-semibold'
 const yandexAuthErrors = new Map([
   [
     'YANDEX_PHONE_REQUIRED',
@@ -812,17 +811,14 @@ const CabinetLoginPage = ({
         <div className="mt-6 space-y-4">
           <div className="flex flex-col items-center gap-4">
             {isVkLoginOptionVisible ? (
-              <fieldset className={`${providerFrameClassName} border-[#2688FF]/55`}>
-                <legend className={`${providerLegendClassName} text-[#B8D9FF]`}>
-                  Войти через ВКонтакте
-                </legend>
+              <AuthProviderGroup legend="Войти через ВКонтакте" variant="vk">
                 <div ref={vkIdWidgetContainerRef} className="w-full" />
                 {!isVkIdReady ? (
                   <div className="flex items-center justify-center h-6 mt-2 text-xs text-slate-500">
                     Загрузка VK One Tap...
                   </div>
                 ) : null}
-              </fieldset>
+              </AuthProviderGroup>
             ) : isAuthResolvedAsGuest && isVkSignInEnabled ? (
               <div className="px-4 py-3 text-xs text-center text-slate-500 bg-slate-100 rounded-xl">
                 Проверьте переменную{' '}
@@ -834,26 +830,14 @@ const CabinetLoginPage = ({
             ) : null}
 
             {isYandexLoginOptionVisible ? (
-              <fieldset className={`${providerFrameClassName} border-[#FC3F1D]/60`}>
-                <legend className={`${providerLegendClassName} text-[#FFD3CC]`}>
-                  Яндекс ID
-                </legend>
-                <button
-                  type="button"
+              <AuthProviderGroup legend="Войти через Яндекс ID" variant="yandex">
+                <YandexAuthButton
                   onClick={handleYandexSignIn}
                   disabled={isAuthenticating || isSiteAccessLoading}
-                  className="relative flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-white px-9 py-2.5 text-center text-sm font-semibold text-black transition-colors duration-150 enabled:hover:bg-[#F2F2F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FC3F1D] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Image
-                    src="/img/auth/yandex-sign.svg"
-                    alt=""
-                    width={24}
-                    height={24}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full"
-                  />
                   Войти с Яндекс ID
-                </button>
-              </fieldset>
+                </YandexAuthButton>
+              </AuthProviderGroup>
             ) : null}
 
             {isAuthResolvedAsGuest && !isAuthenticating && yandexAuthError ? (
@@ -874,50 +858,43 @@ const CabinetLoginPage = ({
               </NoticeBanner>
             ) : null}
 
-            <div className="w-full text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#9fd9ff]">
-              {isVkLoginOptionVisible || isYandexLoginOptionVisible
-                ? 'или войдите по номеру телефона'
-                : 'войдите по номеру телефона'}
-            </div>
-
-                  <form
-                    className="w-full p-4 space-y-3 border rounded-xl border-[#00D1FF]/30 bg-[#090018]/70"
-                    onSubmit={handlePhoneAuthSubmit}
-                  >
-                    <label className="block text-sm font-semibold text-[#bfeeff]">
-                      Телефон
-                    </label>
-                    <input
-                      type="tel"
-                      value={phoneInput}
-                      onChange={(event) =>
-                        setPhoneInput(formatPhoneInput(event.target.value))
-                      }
-                      placeholder="+7 900 000-00-00"
-                      autoComplete="tel"
-                      disabled={isAuthenticating || !siteAccess.allowSiteAuth}
-                      className="w-full px-4 py-3 text-sm text-white border rounded-xl border-[#00D1FF]/35 bg-[#080017]/80 focus:border-[#00D1FF] focus:outline-none"
-                    />
-                    <label className="block text-sm font-semibold text-[#bfeeff]">
-                      Пароль
-                    </label>
-                    <input
-                      type="password"
-                      value={passwordInput}
-                      onChange={(event) => setPasswordInput(event.target.value)}
-                      placeholder="Введите пароль"
-                      autoComplete="current-password"
-                      disabled={isAuthenticating || !siteAccess.allowSiteAuth}
-                      className="w-full px-4 py-3 text-sm text-white border rounded-xl border-[#00D1FF]/35 bg-[#080017]/80 focus:border-[#00D1FF] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isAuthenticating || !siteAccess.allowSiteAuth}
-                      className="w-full cursor-pointer px-4 py-3 text-sm font-semibold transition border rounded-xl border-[#00D1FF]/50 bg-[#00D1FF]/12 text-[#baf3ff] hover:bg-[#00D1FF]/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      Войти
-                    </button>
-                  </form>
+            <AuthProviderGroup legend="Войти по номеру телефона и паролю" variant="phone">
+              <form className="w-full space-y-3" onSubmit={handlePhoneAuthSubmit}>
+                <label htmlFor="cabinet-login-phone" className="block text-sm font-semibold text-[#bfeeff]">
+                  Телефон
+                </label>
+                <input
+                  id="cabinet-login-phone"
+                  type="tel"
+                  value={phoneInput}
+                  onChange={(event) => setPhoneInput(formatPhoneInput(event.target.value))}
+                  placeholder="+7 900 000-00-00"
+                  autoComplete="tel"
+                  disabled={isAuthenticating || !siteAccess.allowSiteAuth}
+                  className="w-full px-4 py-3 text-sm text-white border rounded-xl border-[#00D1FF]/35 bg-[#080017]/80 focus:border-[#00D1FF] focus:outline-none"
+                />
+                <label htmlFor="cabinet-login-password" className="block text-sm font-semibold text-[#bfeeff]">
+                  Пароль
+                </label>
+                <input
+                  id="cabinet-login-password"
+                  type="password"
+                  value={passwordInput}
+                  onChange={(event) => setPasswordInput(event.target.value)}
+                  placeholder="Введите пароль"
+                  autoComplete="current-password"
+                  disabled={isAuthenticating || !siteAccess.allowSiteAuth}
+                  className="w-full px-4 py-3 text-sm text-white border rounded-xl border-[#00D1FF]/35 bg-[#080017]/80 focus:border-[#00D1FF] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isAuthenticating || !siteAccess.allowSiteAuth}
+                  className="w-full cursor-pointer px-4 py-3 text-sm font-semibold transition border rounded-xl border-[#00D1FF]/50 bg-[#00D1FF]/12 text-[#baf3ff] hover:bg-[#00D1FF]/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Войти
+                </button>
+              </form>
+            </AuthProviderGroup>
 
                   {siteAccess.allowSiteRegistration ? (
                     <Link

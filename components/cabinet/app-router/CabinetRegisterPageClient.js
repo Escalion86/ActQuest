@@ -1,13 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { signIn, useSession } from 'next-auth/react'
 import PropTypes from 'prop-types'
 import NoticeBanner from '@components/NoticeBanner'
 import AuthSplitLayout from '@components/cabinet/auth/AuthSplitLayout'
 import AuthLocationSelect from '@components/cabinet/auth/AuthLocationSelect'
+import AuthProviderGroup from '@components/cabinet/auth/AuthProviderGroup'
+import YandexAuthButton from '@components/cabinet/auth/YandexAuthButton'
 
 import { defaultSiteAccess } from '@helpers/cabinetSiteAccess'
 import { extractRelativePath } from '@helpers/cabinetAuth'
@@ -894,6 +896,13 @@ const CabinetRegisterPage = ({
     )
   }
 
+  const PhoneFormGroup = isRecoveryFlow ? Fragment : AuthProviderGroup
+  const phoneFormGroupProps = isRecoveryFlow
+    ? {}
+    : yandexProfile
+      ? { variant: 'yandex', legend: 'Зарегистрироваться через Яндекс ID' }
+      : { variant: 'phone', legend: 'Зарегистрироваться по номеру телефона' }
+
   return (
     <>
 <AuthSplitLayout
@@ -938,33 +947,6 @@ const CabinetRegisterPage = ({
         </p>
 
         <div className="mt-6 space-y-4">
-          {yandexProfile ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3">
-                <img
-                  src={getUserAvatarSrc(yandexProfile)}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="size-11 shrink-0 rounded-full border border-slate-700 object-cover"
-                />
-                <div className="min-w-0">
-                  <div className="text-xs text-slate-400">Яндекс ID</div>
-                  {yandexProfile.name ? (
-                    <div className="break-words text-sm font-semibold text-white">
-                      {yandexProfile.name}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-              <Link
-                href={ordinaryRegistrationUrl}
-                className="inline-flex text-sm font-semibold text-[#8fdcff] hover:underline"
-              >
-                Зарегистрироваться с другим номером
-              </Link>
-            </div>
-          ) : null}
-
           {!isRecoveryFlow ? (
             <AuthLocationSelect
               location={location}
@@ -993,28 +975,25 @@ const CabinetRegisterPage = ({
 
           <div className="flex flex-col items-center gap-4">
             {isVkRegisterOptionVisible ? (
-              <div className="w-full">
-                <div className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  Регистрация / вход через VK ID
-                </div>
+              <AuthProviderGroup variant="vk" legend="Зарегистрироваться через ВКонтакте">
                 <div ref={vkIdWidgetContainerRef} className="w-full" />
                 {!isVkIdReady ? (
                   <div className="flex items-center justify-center h-6 mt-2 text-xs text-slate-500">
                     Загрузка VK One Tap...
                   </div>
                 ) : null}
-              </div>
+              </AuthProviderGroup>
             ) : null}
 
             {isYandexRegisterOptionVisible ? (
-              <button
-                type="button"
-                onClick={handleYandexSignIn}
-                disabled={isSubmitting || isSiteAccessLoading}
-                className="min-h-11 w-full cursor-pointer rounded-xl border border-slate-600 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00D1FF] disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Продолжить с Яндекс ID
-              </button>
+              <AuthProviderGroup variant="yandex" legend="Зарегистрироваться через Яндекс ID">
+                <YandexAuthButton
+                  onClick={handleYandexSignIn}
+                  disabled={isSubmitting || isSiteAccessLoading}
+                >
+                  Продолжить с Яндекс ID
+                </YandexAuthButton>
+              </AuthProviderGroup>
             ) : null}
 
             {hasYandexStartError ? (
@@ -1025,18 +1004,42 @@ const CabinetRegisterPage = ({
               </NoticeBanner>
             ) : null}
 
-            <div className="w-full text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#9fd9ff]">
-              {isPhoneStep
-                ? isVkRegisterOptionVisible || isYandexRegisterOptionVisible
-                  ? 'или продолжите по номеру телефона'
-                  : 'продолжите по номеру телефона'
-                : 'создайте пароль для входа по номеру телефона'}
-            </div>
+            {isRecoveryFlow ? (
+              <div className="w-full text-center text-xs font-semibold uppercase tracking-[0.12em] text-[#9fd9ff]">
+                {isPhoneStep
+                  ? 'продолжите по номеру телефона'
+                  : 'создайте пароль для входа по номеру телефона'}
+              </div>
+            ) : null}
 
-            <form
-              className="w-full p-4 space-y-3 border rounded-xl border-[#00D1FF]/30 bg-[#090018]/70"
-              onSubmit={handleRegister}
-            >
+            <PhoneFormGroup {...phoneFormGroupProps}>
+              {yandexProfile ? (
+                <div className="mb-3 space-y-2">
+                  <div className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3">
+                    <img
+                      src={getUserAvatarSrc(yandexProfile)}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="size-11 shrink-0 rounded-full border border-slate-700 object-cover"
+                    />
+                    <div className="min-w-0 break-words text-sm font-semibold text-white">
+                      {yandexProfile.name || 'Аккаунт Яндекс ID'}
+                    </div>
+                  </div>
+                  <Link
+                    href={ordinaryRegistrationUrl}
+                    className="inline-flex text-sm font-semibold text-[#8fdcff] hover:underline"
+                  >
+                    Зарегистрироваться с другим номером
+                  </Link>
+                </div>
+              ) : null}
+              <form
+                className={isRecoveryFlow
+                  ? 'w-full p-4 space-y-3 border rounded-xl border-[#00D1FF]/30 bg-[#090018]/70'
+                  : 'w-full space-y-3'}
+                onSubmit={handleRegister}
+              >
               <label htmlFor="cabinet-register-phone" className="block text-sm font-semibold text-[#bfeeff]">
                 Телефон
               </label>
@@ -1248,7 +1251,8 @@ const CabinetRegisterPage = ({
                   {yandexProfile ? 'Начать подтверждение заново' : 'Изменить номер телефона'}
                 </button>
               ) : null}
-            </form>
+              </form>
+            </PhoneFormGroup>
 
             <div className="w-full text-sm text-center text-slate-400">
               {isRecoveryFlow ? 'Вспомнили пароль?' : 'Уже есть аккаунт?'}{' '}
