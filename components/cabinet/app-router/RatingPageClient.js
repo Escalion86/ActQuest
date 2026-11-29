@@ -9,6 +9,18 @@ import CabinetLayout from '@components/cabinet/CabinetLayout'
 import RatingBreakdownModal from '@components/cabinet/rating/RatingBreakdownModal'
 
 const MIN_RATING_GAMES = 3
+const FILTER_LABEL_CLASS =
+  'text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-300'
+const FILTER_SELECT_CLASS =
+  'mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
+
+const buildRatingQuery = ({ location, seasonId }) => {
+  const params = new URLSearchParams()
+  if (location) params.set('location', location)
+  if (seasonId) params.set('season', seasonId)
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
 
 const formatScore = (value) =>
   Number.isFinite(value) ? value.toFixed(2).replace('.', ',') : '—'
@@ -105,6 +117,9 @@ const RatingPageClient = ({
   top,
   personal,
   cityName,
+  location,
+  locationOptions = [],
+  locationOverride,
   seasons,
   selectedSeasonId,
 }) => {
@@ -112,22 +127,35 @@ const RatingPageClient = ({
   const pathname = usePathname()
   const [selectedItem, setSelectedItem] = useState(null)
   const isTeams = type === 'teams'
+  const canSelectLocation = isTeams && locationOptions.length > 0
+  const selectedLocation = locationOptions.some((option) => option.id === location)
+    ? location
+    : ''
   const entityLabel = isTeams ? 'команд' : 'игроков'
   const selectedSeason = seasons.find(
     (season) => season.id === selectedSeasonId,
   )
-  const seasonQuery = selectedSeasonId
-    ? `?season=${encodeURIComponent(selectedSeasonId)}`
-    : ''
+  const teamsQuery = buildRatingQuery({
+    location: locationOverride,
+    seasonId: selectedSeasonId,
+  })
+  const playersQuery = buildRatingQuery({
+    seasonId: locationOverride ? null : selectedSeasonId,
+  })
   const scopeLabel = selectedSeason?.name || 'За всё время'
 
+  const handleLocationChange = (event) => {
+    setSelectedItem(null)
+    const query = buildRatingQuery({ location: event.target.value })
+    router.push(`${pathname}${query}`)
+  }
+
   const handleSeasonChange = (event) => {
-    const nextSeasonId = event.target.value
-    router.push(
-      nextSeasonId
-        ? `${pathname}?season=${encodeURIComponent(nextSeasonId)}`
-        : pathname,
-    )
+    const query = buildRatingQuery({
+      location: locationOverride,
+      seasonId: event.target.value,
+    })
+    router.push(`${pathname}${query}`)
   }
 
   return (
@@ -137,34 +165,59 @@ const RatingPageClient = ({
       activePage="rating"
     >
       <div className="mx-auto max-w-4xl space-y-5">
-        <div className="rounded-2xl border border-cyan-200 bg-cyan-50 px-5 py-4 text-sm text-cyan-900 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-100">
-          <p className="font-semibold">
-            Город рейтинга: {cityName || 'не выбран'}
-          </p>
-          <p className="mt-1 text-xs text-cyan-700 dark:text-cyan-200">
-            Показываем рейтинг для основного города, выбранного в вашем профиле.
-          </p>
-        </div>
+        {!canSelectLocation && (
+          <div className="rounded-2xl border border-cyan-200 bg-cyan-50 px-5 py-4 text-sm text-cyan-900 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-100">
+            <p className="font-semibold">
+              Город рейтинга: {cityName || 'не выбран'}
+            </p>
+            <p className="mt-1 text-xs text-cyan-700 dark:text-cyan-200">
+              Показываем рейтинг для основного города, выбранного в вашем профиле.
+            </p>
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
-          <label
-            htmlFor="rating-season"
-            className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-300"
-          >
-            Период рейтинга
-          </label>
-          <select
-            id="rating-season"
-            value={selectedSeasonId || ''}
-            onChange={handleSeasonChange}
-            className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
-          >
-            <option value="">За всё время</option>
-            {seasons.map((season) => (
-              <option key={season.id} value={season.id}>
-                {season.name}
-              </option>
-            ))}
-          </select>
+          <div className={canSelectLocation ? 'grid gap-4 sm:grid-cols-2' : undefined}>
+            {canSelectLocation && (
+              <div>
+                <label htmlFor="rating-location" className={FILTER_LABEL_CLASS}>
+                  Город рейтинга
+                </label>
+                <select
+                  id="rating-location"
+                  value={selectedLocation}
+                  onChange={handleLocationChange}
+                  className={FILTER_SELECT_CLASS}
+                >
+                  {!selectedLocation && (
+                    <option value="">{cityName || 'Выберите город'}</option>
+                  )}
+                  {locationOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label htmlFor="rating-season" className={FILTER_LABEL_CLASS}>
+                Период рейтинга
+              </label>
+              <select
+                id="rating-season"
+                value={selectedSeasonId || ''}
+                onChange={handleSeasonChange}
+                className={FILTER_SELECT_CLASS}
+              >
+                <option value="">За всё время</option>
+                {seasons.map((season) => (
+                  <option key={season.id} value={season.id}>
+                    {season.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-300">
             В рейтинг входят только игры со статусом «Закрыта». Игры со
             статусом «Завершена» появятся после закрытия администратором.
@@ -172,7 +225,7 @@ const RatingPageClient = ({
         </div>
         <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-700 dark:bg-slate-900/80">
           <Link
-            href={`/cabinet/rating/teams${seasonQuery}`}
+            href={`/cabinet/rating/teams${teamsQuery}`}
             className={`rounded-xl px-4 py-3 text-center text-sm font-semibold transition ${
               isTeams
                 ? 'bg-cyan-600 text-white shadow-sm'
@@ -182,7 +235,7 @@ const RatingPageClient = ({
             Команды
           </Link>
           <Link
-            href={`/cabinet/rating/players${seasonQuery}`}
+            href={`/cabinet/rating/players${playersQuery}`}
             className={`rounded-xl px-4 py-3 text-center text-sm font-semibold transition ${
               !isTeams
                 ? 'bg-cyan-600 text-white shadow-sm'
@@ -336,6 +389,14 @@ RatingPageClient.propTypes = {
   top: PropTypes.arrayOf(itemShape).isRequired,
   personal: PropTypes.arrayOf(itemShape).isRequired,
   cityName: PropTypes.string,
+  location: PropTypes.string,
+  locationOptions: PropTypes.arrayOf(
+    PropTypes.shape({
+      id: PropTypes.string.isRequired,
+      name: PropTypes.string.isRequired,
+    }),
+  ),
+  locationOverride: PropTypes.string,
   seasons: PropTypes.arrayOf(
     PropTypes.shape({
       id: PropTypes.string.isRequired,

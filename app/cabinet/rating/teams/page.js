@@ -21,6 +21,7 @@ export default async function CabinetTeamsRatingPage({ searchParams }) {
   const data = await loadCabinetRating({
     session,
     type: 'teams',
+    requestedLocation: resolvedSearchParams?.location,
     seasonId: resolvedSearchParams?.season,
   })
 
@@ -30,6 +31,9 @@ export default async function CabinetTeamsRatingPage({ searchParams }) {
       top={data.top}
       personal={data.personal}
       cityName={data.cityName}
+      location={data.location}
+      locationOptions={data.locationOptions}
+      locationOverride={data.locationOverride}
       seasons={data.seasons}
       selectedSeasonId={data.selectedSeasonId}
     />

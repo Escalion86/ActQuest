@@ -1,17 +1,23 @@
 import normalizeTelegramId from '@helpers/normalizeTelegramId'
 import dbConnectGlobal from '@utils/dbConnectGlobal'
 import { toStringId } from '@helpers/idAndDate'
+import isUserDev from '@helpers/isUserDev'
 import { calculateRatingGameScore } from '@helpers/ratingV2'
 import {
   getRatingEntryTeamPlaces,
   loadRatedGameEntries,
 } from '@server/loadRatedGameEntries'
-import { LOCATIONS } from '@server/serverConstants'
+import { LOCATIONS, LOCATIONS_KEYS } from '@server/serverConstants'
 
 const TOP_LIMIT = 10
 
 const normalizeLocation = (value) =>
   typeof value === 'string' ? value.trim().toLowerCase() : ''
+
+const getCityName = (location) => {
+  const name = LOCATIONS[location]?.townRu
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : null
+}
 
 const resolveRatingField = ({ location, seasonId }) => {
   if (seasonId) return `ratingsBySeason.${seasonId}`
@@ -531,14 +537,24 @@ export const loadLocationSeasons = async ({ db, location }) => {
   return Array.from(seasons.values())
 }
 
-export const loadCabinetRating = async ({ session, type, seasonId = null }) => {
+export const loadCabinetRating = async ({
+  session,
+  type,
+  seasonId = null,
+  requestedLocation,
+}) => {
   const db = await dbConnectGlobal()
   const currentUserId = resolveSessionUserId(session)
-  const location = normalizeLocation(session?.user?.location)
-  const rawCityName = location ? LOCATIONS?.[location]?.townRu : ''
-  const cityName = rawCityName
-    ? rawCityName.charAt(0).toUpperCase() + rawCityName.slice(1)
-    : null
+  const profileLocation = normalizeLocation(session?.user?.location)
+  const canSelectLocation = type === 'teams' && isUserDev(session?.user)
+  const requestedCity = normalizeLocation(requestedLocation)
+  const locationOverride =
+    canSelectLocation &&
+    requestedCity !== profileLocation &&
+    LOCATIONS_KEYS.includes(requestedCity)
+      ? requestedCity
+      : null
+  const location = locationOverride || profileLocation
   const seasons = db ? await loadLocationSeasons({ db, location }) : []
   const requestedSeasonId = toStringId(seasonId)
   const selectedSeasonId = seasons.some(
@@ -547,44 +563,30 @@ export const loadCabinetRating = async ({ session, type, seasonId = null }) => {
     ? requestedSeasonId
     : null
 
+  const scope = {
+    location: location || null,
+    locationOverride,
+    locationOptions: canSelectLocation
+      ? LOCATIONS_KEYS.map((id) => ({ id, name: getCityName(id) }))
+      : [],
+    cityName: getCityName(location),
+    seasons,
+    selectedSeasonId,
+  }
+
   if (!db) {
-    return {
-      top: [],
-      personal: [],
-      location: location || null,
-      cityName,
-      seasons,
-      selectedSeasonId,
-    }
+    return { top: [], personal: [], ...scope }
   }
 
-  if (type === 'players') {
-    return {
-      ...(await loadPlayersRating({
-        db,
-        currentUserId,
-        location,
-        seasonId: selectedSeasonId,
-        seasons,
-      })),
-      location: location || null,
-      cityName,
-      seasons,
-      selectedSeasonId,
-    }
-  }
-
+  const loadRating = type === 'players' ? loadPlayersRating : loadTeamsRating
   return {
-    ...(await loadTeamsRating({
+    ...(await loadRating({
       db,
       currentUserId,
       location,
       seasonId: selectedSeasonId,
       seasons,
     })),
-    location: location || null,
-    cityName,
-    seasons,
-    selectedSeasonId,
+    ...scope,
   }
 }
