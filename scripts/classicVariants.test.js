@@ -25,13 +25,28 @@ const prepared = (game) => {
   return play(game, team, 2, { message: 'done' }).gameTeam
 }
 
-test('валидный сценарий, ссылки вперёд и случайный порядок', () => {
+test('при линейном порядке условие варианта должно ссылаться на предыдущий этап', () => {
   const game = makeGame()
   assert.deepEqual(validateClassicVariants(game), [])
-  assert.match(validateClassicVariants({ ...game, taskDistributionMode: 'random' }).join(), /линейный/)
   game.tasks[1].variants[0].conditions.rules = [{ type: 'outcome', stageId: 'three', outcome: 'completed' }]
   assert.match(validateClassicVariants(game).join(), /предыдущий/)
 })
+
+test('случайный порядок допускает варианты, предметы, триггеры и ссылку на этап дальше по списку', () => {
+  const game = makeGame()
+  game.taskDistributionMode = 'random'
+  game.classicItems[0].effect = { type: 'reveal_trigger' }
+  game.classicTriggers = [{ id: 'hidden', title: 'Скрытый блок', source: 'item_used', itemId: 'coin' }]
+  game.tasks[2].triggerBlocks = [{ id: 'block', triggerId: 'hidden', contentRich: '<p>Скрытый текст</p>' }]
+  const rules = game.tasks[1].variants[0].conditions.rules
+  rules.push({ type: 'outcome', stageId: 'three', outcome: 'completed' })
+
+  assert.deepEqual(validateClassicVariants(game), [])
+
+  rules.push({ type: 'outcome', stageId: 'two', outcome: 'completed' })
+  assert.match(validateClassicVariants(game).join(), /этап/)
+})
+
 test('награждение без временного бонуса и защита повторного ввода', () => {
   const game = makeGame()
   const team = play(game, play(game).gameTeam, 1, { message: 'coins' }).gameTeam
@@ -75,6 +90,28 @@ test('приоритет автоматического назначения и 
   const empty = play(game, play(game).gameTeam, 1, { message: 'done' }).gameTeam
   assert.equal(play(game, empty, 11).gameTeam.classicProgress.stages[1].selectedVariantId, 'default')
 })
+
+test('запасной путь назначается, когда этап из условий ещё впереди в маршруте команды', () => {
+  const game = makeGame()
+  game.taskDistributionMode = 'random'
+  game.tasks[1].variantConfig.mode = 'auto'
+  const [variant] = game.tasks[1].variants
+  game.tasks[1].variants = [variant]
+  variant.consumeItems = []
+  variant.conditions.rules = [
+    { type: 'code', stageId: 'three', category: 'main', code: 'finish' },
+    { type: 'outcome', stageId: 'three', outcome: 'completed' },
+  ]
+
+  const first = play(game, { taskSequence: [2, 1, 0] }).gameTeam
+  const completed = play(game, first, 1, { message: 'finish' }).gameTeam
+  const available = play(game, completed, 11).gameTeam
+  assert.equal(available.classicProgress.stages.find(({ stageId }) => stageId === 'two').selectedVariantId, 'b')
+
+  const pending = play(game, { taskSequence: [1, 2, 0] }).gameTeam
+  assert.equal(pending.classicProgress.stages.find(({ stageId }) => stageId === 'two').selectedVariantId, 'default')
+})
+
 test('таймауты при отсутствии клиента сохраняют расчётные времена', () => {
   const game = makeGame()
   const team = play(game, prepared(game), 150).gameTeam

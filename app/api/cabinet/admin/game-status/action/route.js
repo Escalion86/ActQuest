@@ -280,6 +280,7 @@ export async function POST(request) {
         classicItems: 1,
         classicTriggers: 1,
         type: 1,
+        taskDistributionMode: 1,
         taskDuration: 1,
         breakDuration: 1,
         moderators: 1,

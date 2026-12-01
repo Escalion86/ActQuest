@@ -4,6 +4,12 @@ import { getClassicEffectValidationError, getPublicClassicEffect } from './class
 import { validateClassicTriggers } from './classicTriggers.js'
 
 export const classicStageId = (task, index) => String(task?.stageKey || task?._id || task?.id || index)
+export const getClassicVariantConditionStages = (game, stageIndex) => {
+  const tasks = game.taskDistributionMode === 'random' ? game.tasks : game.tasks.slice(0, stageIndex)
+  return tasks.flatMap((task, index) =>
+    index === stageIndex ? [] : [{ task, index, id: classicStageId(task, index) }],
+  )
+}
 export const hasClassicVariants = (game) => game?.type === 'classic' && (
   (game.classicItems || []).length > 0 ||
   (game.classicTriggers || []).length > 0 ||
@@ -79,7 +85,6 @@ const validateClassicVariantsUnchecked = (game) => {
   if (!enabled) return triggerErrors
   errors.push(...triggerErrors)
   if (game.type !== 'classic') errors.push('Предметы, варианты и триггеры доступны только для classic.')
-  if (game.taskDistributionMode === 'random') errors.push('Для вариантов, предметов и триггеров нужен линейный порядок этапов.')
   const ids = new Set()
   const stageIds = tasks.map(classicStageId)
   if (new Set(stageIds).size !== stageIds.length) errors.push('Идентификаторы этапов должны быть уникальны.')
@@ -115,6 +120,7 @@ const validateClassicVariantsUnchecked = (game) => {
     rewards(task, label)
     for (const key of ['completed', 'timeout', 'captain_failed']) quantities(task.outcomeRewards?.[key], label)
     if (!task.variantConfig?.enabled) return
+    const conditionStages = getClassicVariantConditionStages(game, index)
     if (!['auto', 'captain'].includes(task.variantConfig.mode)) errors.push(`${label}: выберите режим назначения.`)
     const variantIds = new Set(['default'])
     for (const variant of task.variants || []) {
@@ -129,10 +135,13 @@ const validateClassicVariantsUnchecked = (game) => {
       for (const rule of variant.conditions?.rules || []) {
         if (rule.type === 'item') { quantities([{ itemId: rule.itemId, quantity: rule.quantity }], label); continue }
         if (!['code', 'outcome'].includes(rule.type)) { errors.push(`${label}: неизвестное условие.`); continue }
-        const previousIndex = tasks.findIndex((task, i) => classicStageId(task, i) === rule.stageId)
-        if (previousIndex < 0 || previousIndex >= index) { errors.push(`${label}: условие должно ссылаться на предыдущий этап.`); continue }
-        const previous = tasks[previousIndex]
-        const content = !rule.variantId || rule.variantId === 'default' ? previous : previous.variants?.find((v) => v.id === rule.variantId)?.content
+        const source = conditionStages.find(({ id }) => id === rule.stageId)?.task
+        if (!source) {
+          const target = game.taskDistributionMode === 'random' ? 'другой этап' : 'предыдущий этап'
+          errors.push(`${label}: условие должно ссылаться на ${target}.`)
+          continue
+        }
+        const content = !rule.variantId || rule.variantId === 'default' ? source : source.variants?.find((v) => v.id === rule.variantId)?.content
         if (!content) { errors.push(`${label}: вариант в условии не найден.`); continue }
         if (rule.type === 'outcome' && !['completed', 'timeout', 'captain_failed'].includes(rule.outcome)) errors.push(`${label}: неверный исход.`)
         if (rule.type === 'code') {

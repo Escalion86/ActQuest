@@ -166,6 +166,106 @@ test('API открывает блоки по коду, получению и п�
   assert.doesNotMatch(JSON.stringify(next), /hidden-first\.png|Запасной путь/)
 }))
 
+test('API применяет предмет и выбирает вариант по пройденному этапу на нелинейном маршруте', async () => withGameClock(async (clock, startedAt) => {
+  const taskSequence = [2, 0, 1]
+  const f = fixture({ type: 'time_rewind', seconds: 30, allowedStageIds: ['origin'] }, (game, registration) => {
+    game.dateStartFact = startedAt
+    game.allowCaptainFinishBreak = true
+    game.taskDistributionMode = 'random'
+    game.taskDistributionTemplate = [[0, 1, 2]]
+    game.classicTriggers = [{ id: 'hidden', title: 'Тайник', source: 'item_used', itemId: 'clock' }]
+    game.tasks = [
+      {
+        _id: 'second', stageKey: 'second', task: 'Ищите проход', codes: ['default-code'],
+        variantConfig: { enabled: true, mode: 'captain', offerDefaultAlways: true },
+        variants: [{
+          id: 'shortcut', title: 'Короткий путь',
+          conditions: { mode: 'all', rules: [
+            { type: 'code', stageId: 'origin', category: 'main', code: 'loot' },
+            { type: 'outcome', stageId: 'origin', outcome: 'completed' },
+            { type: 'item', itemId: 'clock', quantity: 1 },
+          ] },
+          consumeItems: [{ itemId: 'clock', quantity: 1 }],
+          content: {
+            task: 'Найдите короткий путь', codes: ['second-code'],
+            triggerBlocks: [{ id: 'second-block', triggerId: 'hidden', contentRich: '<p>Подсказка к проходу</p>' }],
+          },
+        }],
+      },
+      { _id: 'last', stageKey: 'last', task: 'Ищите выход', codes: ['last-code'] },
+      { ...game.tasks[0], _id: 'origin', stageKey: 'origin', codes: ['loot', 'first-code'],
+        itemRewards: { codes: [{ category: 'main', code: 'loot', items: [{ itemId: 'clock', quantity: 2 }] }] },
+        triggerBlocks: [{ id: 'first-block', triggerId: 'hidden', contentRich: '<p>Подсказка к тайнику</p>' }] },
+    ]
+    Object.assign(registration, { taskSequence, startTime: [null, null, startedAt], classicProgress: null })
+  })
+  const { validateClassicVariants } = f.load('@helpers/classicVariants')
+  assert.deepEqual(validateClassicVariants(f.game), [])
+  const send = async (input = {}) => {
+    const response = await f.request(input)
+    const body = await response.json()
+    assert.equal(response.status, 200, JSON.stringify(body))
+    return body.data
+  }
+  const start = await send()
+  assert.equal(start.stageId, 'origin')
+  assert.deepEqual(start.inventory, [])
+  assert.doesNotMatch(JSON.stringify(start), /Подсказка к (тайнику|проходу)/)
+
+  clock(10)
+  const granted = await send({ message: 'loot', stageId: 'origin' })
+  assert.deepEqual(f.team().findedCodes[2], ['loot'])
+  assert.equal(granted.inventory[0].quantity, 2)
+  assert.doesNotMatch(JSON.stringify(granted), /Подсказка к (тайнику|проходу)/)
+
+  clock(45)
+  assert.equal((await send()).inventory[0].canUse, true)
+  const used = await send(activation({ stageId: 'origin', requestId: 'random-rewind' }))
+  assert.match(used.taskDisplayTaskHtml, /Подсказка к тайнику/)
+  assert.doesNotMatch(JSON.stringify(used), /Подсказка к проходу/)
+  assert.equal(used.inventory[0].quantity, 1)
+  assert.deepEqual(f.team().classicProgress.activeTriggerIds, ['hidden'])
+  assert.equal(f.team().timeAddings[0].taskIndex, 2)
+  assert.equal(f.team().timeAddings[0].time, -30)
+
+  clock(75)
+  assert.equal((await send({ message: 'first-code', stageId: 'origin' })).taskState, 'break')
+  clock(80)
+  const next = await send({ action: 'finishBreak', stageId: 'origin' })
+  assert.equal(next.stageId, 'second')
+  assert.equal(next.taskState, 'choosing_variant')
+  assert.deepEqual(next.variantChoices.map(({ id }) => id), ['shortcut', 'default'])
+  assert.doesNotMatch(JSON.stringify(next), /Подсказка к проходу/)
+  assert.equal(f.team().startTime[0].getTime(), startedAt.getTime() + 80_000)
+  clock(85)
+  const selected = await send({ action: 'selectVariant', stageId: 'second', variantId: 'shortcut' })
+  assert.equal(selected.selectedVariantId, 'shortcut')
+  assert.deepEqual(selected.inventory, [])
+  assert.match(selected.taskDisplayTaskHtml, /Подсказка к проходу/)
+  clock(100)
+  await send({ message: 'second-code', stageId: 'second' })
+  clock(110)
+  assert.equal((await send()).stageId, 'last')
+  assert.equal(f.team().startTime[1].getTime(), startedAt.getTime() + 110_000)
+  clock(140)
+  assert.equal((await send({ message: 'last-code', stageId: 'last' })).taskState, 'completed')
+  assert.equal(f.team().activeNum, 3)
+  assert.deepEqual(f.team().taskSequence, taskSequence)
+  assert.ok(f.db.model('GamesTeams').writes.every(({ update }) => !Object.hasOwn(update.$set || update, 'taskSequence')))
+
+  const result = await f.load('@server/buildGameResultComputed').default({ game: {
+    ...f.game, dateEndFact: new Date(),
+    result: { teams: [{ _id: 'team' }], teamsUsers: [{ teamId: 'team' }], gameTeams: [f.team()] },
+  } })
+  const computed = result.computed.teams[0]
+  assert.deepEqual(computed.taskResults.map((task) => task.seconds), [20, 30, 45])
+  assert.equal(computed.taskResults[0].variantId, 'shortcut')
+  assert.equal(computed.finalSeconds, 95)
+  const control = (await (await f.control()).json()).data.teams[0]
+  assert.equal(control.isTeamFinished, true)
+  assert.equal(control.teamProgressStats.totalFinalSeconds, computed.finalSeconds)
+}))
+
 test('схема сохраняет связи триггеров и проверка отклоняет неизвестный триггер', () => {
   const f = fixture()
   const mongoose = f.load('mongoose')

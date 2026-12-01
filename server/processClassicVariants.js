@@ -11,7 +11,9 @@ export default async function processClassicVariants({ game, gameTeam, gamesTeam
     const dynamicTimeCode = new Intl.DateTimeFormat('ru-RU', { timeZone: getLocationTimeZone(game.location), hour: '2-digit', minute: '2-digit', hour12: false }).format(input.now || new Date()).replace(':', '')
     const result = runClassicVariants({ game, gameTeam: lock.gameTeam, dynamicTimeCode, ...input, ...(stale ? { message: null, action: null } : {}) })
     if (stale) result.result = { statusCode: 409, message: 'Этап уже изменился. Обновите экран.', staleState: true }
-    const updates = Object.fromEntries(CLASSIC_PROGRESS_FIELDS.filter((key) => result.gameTeam[key] !== undefined).map((key) => [key, result.gameTeam[key]]))
+    const updates = Object.fromEntries(CLASSIC_PROGRESS_FIELDS
+      .filter((key) => result.gameTeam[key] !== undefined && (key !== 'taskSequence' || game.taskDistributionMode !== 'random'))
+      .map((key) => [key, result.gameTeam[key]]))
     if (JSON.stringify(updates) !== JSON.stringify(Object.fromEntries(Object.keys(updates).map((key) => [key, lock.gameTeam[key]])))) {
       const saved = await gamesTeamsModel.findOneAndUpdate({ _id: gameTeam._id, 'gameProcessLock.token': lock.token, 'gameProcessLock.expiresAt': { $gt: new Date() } }, { $set: updates }, { returnDocument: 'after' }).lean()
       if (!saved) throw new Error('Блокировка прогресса истекла. Повторите запрос.')

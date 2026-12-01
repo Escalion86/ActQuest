@@ -1806,7 +1806,7 @@ const getTeamGameTaskState = async ({
 
     let variantData = {}
     if (variantGame) {
-      const index = Number(gameTeam.activeNum || 0)
+      const index = getActiveSourceTaskIndex(variantGame, gameTeam)
       const stage = variantGame.tasks[index]
       const progress = stage ? getClassicStageProgress(gameTeam, stage, index) : null
       const effectiveTask = game.tasks?.[index]

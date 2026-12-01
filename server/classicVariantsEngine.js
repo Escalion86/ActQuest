@@ -1,6 +1,6 @@
 import { classicStageId, getClassicStageProgress, getClassicVariantChoices, resolveClassicTask } from '../helpers/classicVariants.js'
 import { normalizeClassicCode, resolveRequiredMainCodesCount, getClassicTaskEffectiveElapsedSeconds, getClassicTaskTimeAdjustmentSeconds, resolveForceClueCost } from '../helpers/classicGameRules.js'
-import { buildLinearTaskSequence } from '../helpers/taskDistribution.js'
+import { buildLinearTaskSequence, getTeamTaskSequence } from '../helpers/taskDistribution.js'
 import { getClassicItemUseBlockReason } from '../helpers/classicItemEffects.js'
 import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask } from '../helpers/taskTiming.js'
 import { applyClassicItemEffect, waiveClassicPenalty } from './classicItemEffectActions.js'
@@ -22,8 +22,9 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
     return { gameTeam: team, result: reply }
   }
   const count = game.tasks.length
-  // Движок вариантов проходит этапы линейно; старый случайный маршрут не должен менять экран.
-  team.taskSequence = buildLinearTaskSequence(count)
+  // В линейной игре исправляем оставшийся от старых настроек маршрут.
+  if (game.taskDistributionMode !== 'random') team.taskSequence = buildLinearTaskSequence(count)
+  const taskSequence = getTeamTaskSequence(game, team)
   for (const key of ['startTime', 'endTime', 'findedCodes', 'findedBonusCodes', 'findedPenaltyCodes', 'wrongCodes', 'forcedClues']) {
     team[key] = Array.from({ length: count }, (_, i) => team[key]?.[i] ?? (key.startsWith('finded') || key === 'wrongCodes' ? [] : key === 'forcedClues' ? 0 : null))
   }
@@ -87,16 +88,18 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
   const failure = (index, source, at) => {
     if (!team.taskFailures.some((entry) => entry.taskIndex === index)) team.taskFailures.push({ taskIndex: index, taskId: classicStageId(game.tasks[index], index), failedAt: at, source, reason: source === 'timeout' ? 'task_timeout' : 'captain_fail_task' })
   }
-  const advance = (index, at) => {
-    team.activeNum = index + 1
-    if (index + 1 < count && !team.startTime[index + 1]) team.startTime[index + 1] = at
+  const advance = (at) => {
+    team.activeNum += 1
+    const nextTaskIndex = taskSequence[team.activeNum]
+    if (nextTaskIndex !== undefined && !team.startTime[nextTaskIndex]) team.startTime[nextTaskIndex] = at
   }
   const tick = () => {
     for (let guard = 0; guard <= count && team.activeNum < count; guard++) {
-      const index = team.activeNum
+      const step = team.activeNum
+      const index = taskSequence[step]
       const task = game.tasks[index]
       if (!team.startTime[index]) team.startTime[index] = now
-      if (task.canceled) { const entry = record(index); if (!entry.outcome) entry.outcome = 'canceled'; advance(index, team.startTime[index]); continue }
+      if (task.canceled) { const entry = record(index); if (!entry.outcome) entry.outcome = 'canceled'; advance(team.startTime[index]); continue }
       const entry = record(index)
       if (!entry.selectedVariantId) {
         const choices = getClassicVariantChoices(game, team, index)
@@ -119,13 +122,14 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
       if (!ended) break
       finish(index, team.endTime[index] ? 'completed' : failed.source === 'timeout' ? 'timeout' : 'captain_failed', ended)
       const nextAt = new Date(stamp(ended) + Math.max(Number(game.breakDuration) || 0, 0) * 1000)
-      if (index === count - 1 || stamp(now) >= stamp(nextAt)) { advance(index, nextAt); continue }
+      if (step === count - 1 || stamp(now) >= stamp(nextAt)) { advance(nextAt); continue }
       break
     }
   }
   const originalStep = team.activeNum
   tick()
-  const index = team.activeNum
+  const step = team.activeNum
+  const index = taskSequence[step]
   const task = game.tasks[index]
   const mutation = action || message
   const requestedIndex = stageId ? game.tasks.findIndex((task, i) => classicStageId(task, i) === stageId) : index
@@ -138,7 +142,7 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
   if (action === 'selectVariant' && isCaptain && requestedIndex >= 0 && record(requestedIndex).selectedVariantId === variantId) {
     return { gameTeam: team, result: reply }
   }
-  if (mutation && (index !== originalStep || !task || (stageId && requestedIndex !== index))) fail('Этап уже изменился. Обновите экран.')
+  if (mutation && (step !== originalStep || !task || (stageId && requestedIndex !== index))) fail('Этап уже изменился. Обновите экран.')
   else if (action && !isCaptain) fail('Это действие доступно только капитану.', 403)
   else if (['forceClue', 'failTask', 'finishBreak'].includes(action) && !stageId) fail('Не указан этап капитанского действия. Обновите экран.', 400)
   else if (task && mutation) {
@@ -146,8 +150,8 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
     const ended = team.endTime[index] || team.taskFailures.find((entry) => entry.taskIndex === index)?.failedAt
     const effective = resolveClassicTask(task, team, index)
     if (action === 'finishBreak') {
-      if (!ended || game.allowCaptainFinishBreak === false || index === count - 1) fail('Завершение перерыва недоступно.')
-      else { advance(index, now); reply.message = 'Перерыв завершён.' }
+      if (!ended || game.allowCaptainFinishBreak === false || step === count - 1) fail('Завершение перерыва недоступно.')
+      else { advance(now); reply.message = 'Перерыв завершён.' }
     } else if (ended) fail('Этап уже завершён.')
     else if (isAdmin && action === 'force_complete') {
       if (!entry.selectedVariantId) fail('Сначала команда должна выбрать вариант.')
