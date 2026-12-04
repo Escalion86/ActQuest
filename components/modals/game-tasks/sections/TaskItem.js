@@ -16,7 +16,7 @@ import {
   normalizeComparableEditorPlainText,
   normalizeComparableRichText,
   areComparableMediaListsEqual,
-  hasMeaningfulRichMarkup,
+  hasRichMarkupForValidation,
   compactSingleLine,
   truncateWithDots,
   normalizeCodeDuplicateKey,
@@ -152,14 +152,14 @@ const TaskItem = ({
     })
   const hasTaskDescription =
     taskDescription !== '' ||
-    hasMeaningfulRichMarkup(task?.taskRich) ||
+    hasRichMarkupForValidation(task?.taskRich) ||
     hasTaskMedia
   const taskClues = Array.isArray(task?.clues) ? task.clues : []
   const clueCoverageTask = isAlternative ? { ...task, taskDuration: selectedGame.tasks?.[index]?.taskDuration, clueIntervals: selectedGame.tasks?.[index]?.clueIntervals } : task
   const hasFilledClue = taskClues.some(
     (clue) =>
       getClueText(clue).trim() !== '' ||
-      hasMeaningfulRichMarkup(clue?.clueRich),
+      hasRichMarkupForValidation(clue?.clueRich),
   )
   const normalizedCodes = (Array.isArray(task?.codes) ? task.codes : [])
     .map((codeValue) => (typeof codeValue === 'string' ? codeValue.trim() : ''))
@@ -187,7 +187,7 @@ const TaskItem = ({
   const hasPostTaskMessage =
     (typeof task?.postMessage === 'string' && task.postMessage.trim() !== '') ||
     stripHtmlToPlainText(task?.postMessageRich).trim() !== '' ||
-    hasMeaningfulRichMarkup(task?.postMessageRich) ||
+    hasRichMarkupForValidation(task?.postMessageRich) ||
     (Array.isArray(task?.postMessageMedia) && task.postMessageMedia.length > 0)
   const hasTaskCoordinates =
     hasCoordinateValue(task?.coordinates?.latitude) &&

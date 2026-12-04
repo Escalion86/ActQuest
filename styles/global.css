@@ -271,6 +271,77 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
   word-break: break-word;
 }
 
+.aq-rich-text-base .aq-task-spoiler {
+  --aq-spoiler-surface: #f8fafc;
+  --aq-spoiler-border: #cbd5e1;
+  --aq-spoiler-accent: #0369a1;
+  min-width: 0;
+  margin: 0.75em 0;
+  border: 1px solid var(--aq-task-border, var(--aq-spoiler-border));
+  border-radius: 10px;
+  background: var(--aq-task-surface, var(--aq-spoiler-surface));
+}
+
+.dark .aq-rich-text-base .aq-task-spoiler {
+  --aq-spoiler-surface: #162033;
+  --aq-spoiler-border: #475569;
+  --aq-spoiler-accent: #7dd3fc;
+}
+
+.aq-task-spoiler > summary {
+  min-height: 44px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.aq-task-spoiler > summary:hover,
+.aq-task-spoiler > summary:focus-visible {
+  color: var(--aq-task-accent, var(--aq-spoiler-accent));
+}
+
+.aq-task-spoiler > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.aq-task-spoiler__editor-title:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.aq-task-spoiler__editor-title input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--aq-task-border, var(--aq-spoiler-border));
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.aq-task-spoiler__editor-title input:focus-visible {
+  outline: 2px solid var(--aq-task-accent, var(--aq-spoiler-accent));
+  outline-offset: -2px;
+}
+
+.aq-task-spoiler > .aq-task-spoiler__body {
+  border-top: 1px solid var(--aq-task-border, var(--aq-spoiler-border));
+  padding: 10px 12px;
+}
+
+.aq-task-spoiler__body > :first-child {
+  margin-top: 0;
+}
+
+.aq-task-spoiler__body > :last-child {
+  margin-bottom: 0;
+}
+
 /* Вкладки — часть rich-text документа; выбранная панель хранится только в UI. */
 .aq-task-tabs {
   --aq-tabs-surface: #f8fafc;

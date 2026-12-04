@@ -24,6 +24,7 @@ import pauseOtherAudioElements from '@helpers/audioPlayback'
 import { sendImage } from '@helpers/cloudinary'
 import normalizeEditorLinkHref from '@helpers/normalizeEditorLinkHref'
 import { LOCATIONS } from '@server/serverConstants'
+import { TaskSpoiler } from './task-rich-editor/taskSpoilerExtension'
 import { TaskTab, TaskTabs } from './task-rich-editor/taskTabsExtension'
 
 const FONT_OPTIONS = [
@@ -58,6 +59,7 @@ const SLASH_COMMANDS = [
     aliases: ['frame', 'box', 'рамка'],
   },
   { id: 'blockquote', label: 'Цитата', aliases: ['quote', 'blockquote'] },
+  { id: 'taskSpoiler', label: 'Спойлер', aliases: ['spoiler', 'спойлер'] },
   { id: 'codeBlock', label: 'Код-блок', aliases: ['code', 'snippet'] },
   { id: 'taskTabs', label: 'Вкладки', aliases: ['tabs', 'вкладки'] },
 ]
@@ -1654,6 +1656,7 @@ const TaskRichEditor = ({
       AudioMessage,
       VideoMessage,
       FrameBox,
+      TaskSpoiler,
       TaskTabs,
       TaskTab,
     ],
@@ -2193,6 +2196,7 @@ const TaskRichEditor = ({
       else if (commandId === 'orderedList') chain.toggleOrderedList().run()
       else if (commandId === 'blockquote') chain.toggleBlockquote().run()
       else if (commandId === 'codeBlock') chain.toggleCodeBlock().run()
+      else if (commandId === 'taskSpoiler') chain.insertTaskSpoiler().run()
       else if (commandId === 'taskTabs') chain.insertTaskTabs().run()
 
       setSlashMenu((prev) => ({
@@ -2301,7 +2305,13 @@ const TaskRichEditor = ({
 
   const handleEditorKeyDown = useCallback(
     (event) => {
-      if (!slashMenu.isOpen) return
+      if (
+        !slashMenu.isOpen ||
+        event.nativeEvent.isComposing ||
+        event.target !== getEditorViewDomSafe(editor)
+      ) {
+        return
+      }
 
       if (event.key === 'ArrowDown') {
         event.preventDefault()
@@ -2334,6 +2344,7 @@ const TaskRichEditor = ({
     },
     [
       closeSlashMenu,
+      editor,
       filteredSlashCommands,
       runSlashCommand,
       slashMenu.isOpen,
@@ -3173,6 +3184,11 @@ const TaskRichEditor = ({
               onClick={() => editor.chain().focus().insertFrameBox().run()}
               disabled={disabled}
             />
+            <ToolbarButton
+              label="Спойлер"
+              onClick={() => editor.chain().focus().insertTaskSpoiler().run()}
+              disabled={disabled}
+            />
             <div className="w-px h-6 bg-slate-300 dark:bg-slate-600" />
             <ToolbarButton
               label="Ссылка"
@@ -3310,7 +3326,7 @@ const TaskRichEditor = ({
           style={
             contentMaxHeight !== 'none' ? { maxHeight: contentMaxHeight } : {}
           }
-          onKeyDown={handleEditorKeyDown}
+          onKeyDownCapture={handleEditorKeyDown}
           onMouseMove={handleLinkButtonPointerMove}
           onMouseLeave={scheduleLinkButtonMenuClose}
         >

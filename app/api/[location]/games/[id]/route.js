@@ -17,6 +17,7 @@ import fetchGameHistoryState from '@server/gameHistory/fetchGameHistoryState'
 import recordGameHistoryEntry from '@server/gameHistory/recordGameHistoryEntry'
 import buildGameHistorySnapshot from '@server/gameHistory/buildGameHistorySnapshot'
 import sanitize from '@helpers/sanitize'
+import stripUntitledTaskSpoilerSummary from '@helpers/stripUntitledTaskSpoilerSummary'
 import { resolveClosedGameUpdateViolation } from '@helpers/closedGameUpdateProtection'
 import {
   buildDefaultPrequel,
@@ -127,7 +128,7 @@ const sanitizeTaskMedia = (media = []) =>
     .filter((item) => item.url !== '')
 
 const stripHtmlToPlainText = (value) =>
-  String(value || '')
+  stripUntitledTaskSpoilerSummary(value)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|li|blockquote)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')

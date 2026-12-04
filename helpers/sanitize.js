@@ -24,6 +24,8 @@ const sanitizeConf = {
     'sup',
     'span',
     'blockquote',
+    'details',
+    'summary',
     'ol',
     'li',
     'ul',
@@ -52,6 +54,7 @@ const sanitizeConf = {
       'data-aq-tab',
       'data-aq-tab-title',
     ],
+    summary: ['data-aq-spoiler-untitled'],
     font: ['size'],
     span: ['style', 'class'],
     p: ['style', 'class'],
@@ -69,6 +72,9 @@ const sanitizeConf = {
     source: ['src', 'type'],
     'audio-message': ['src', 'title', 'mime', 'class'],
     'video-message': ['src', 'title', 'mime', 'class'],
+  },
+  allowedClasses: {
+    details: ['aq-task-spoiler'],
   },
   allowedStyles: {
     '*': {

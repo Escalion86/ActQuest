@@ -3,8 +3,10 @@
  * Вынесены из GameEditModal.js для переиспользования.
  */
 
+import stripUntitledTaskSpoilerSummary from '../../../helpers/stripUntitledTaskSpoilerSummary.js'
+
 export const stripHtmlToPlainText = (value) =>
-  String(value || '')
+  stripUntitledTaskSpoilerSummary(value)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|li|blockquote)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
@@ -59,6 +61,14 @@ export const hasMeaningfulRichMarkup = (value) => {
     /<(?:p|div|span)\b[^>]*\s(?:style|class)\s*=/i.test(html)
   )
 }
+
+export const hasRichMarkupForValidation = (value) =>
+  hasMeaningfulRichMarkup(
+    String(value || '').replace(
+      /<\/?(?:details|summary)\b[^>]*>|<div class="aq-task-spoiler__body">/gi,
+      '',
+    ),
+  )
 
 export const normalizeComparableRichText = (richValue, plainValue) => {
   const rich = typeof richValue === 'string' ? richValue.trim() : ''

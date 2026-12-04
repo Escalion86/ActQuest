@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask, getTaskTimingErrors, getRequiredCluesCountForTask, getTaskClueCountError } from '../helpers/taskTiming.js'
 import { getGameValidationErrors } from '../helpers/isGameHaveErrors.js'
+import { stripHtmlToPlainText } from '../components/modals/game-edit/sharedHelpers.js'
 import normalizeGameForCabinet from '../helpers/normalizeGameForCabinet.js'
 import { resolveClassicGame } from '../helpers/classicVariants.js'
 import { resolveTeamBreakState } from '../helpers/agentGameStatus.js'
@@ -65,6 +66,25 @@ test('галочка относится к своему заданию и не �
   game.tasks[0].codes = []
   assert.match(getGameValidationErrors(game).join(' '), /не добавлен ни один код/)
   assert.equal(getTaskClueCountError(game, { ...game.tasks[0], allowIncompleteClues: 'true' }) !== null, true)
+})
+
+test('служебный заголовок пустого спойлера не заполняет описание задания', () => {
+  const game = validGame()
+  const task = game.tasks[0]
+  task.allowIncompleteClues = true
+  task.taskRich = '<details class="aq-task-spoiler"><summary data-aq-spoiler-untitled="true">Показать содержимое</summary><div class="aq-task-spoiler__body"><p></p></div></details>'
+  task.task = stripHtmlToPlainText(task.taskRich)
+
+  assert.equal(task.task, '')
+  assert.deepEqual(getGameValidationErrors(game), ['Задание 1: не заполнено описание задания.'])
+
+  task.taskRich = task.taskRich.replace('<p></p>', '<p>Код</p>')
+  assert.equal(stripHtmlToPlainText(task.taskRich), 'Код')
+  assert.deepEqual(getGameValidationErrors(game), [])
+
+  task.taskRich = task.taskRich.replace('<p>Код</p>', '<img src="https://example.com/photo.jpg">')
+  assert.equal(stripHtmlToPlainText(task.taskRich), '')
+  assert.deepEqual(getGameValidationErrors(game), [])
 })
 
 test('photo также поддерживает отключение проверки количества подсказок', () => {

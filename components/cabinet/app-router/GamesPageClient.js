@@ -2,6 +2,7 @@
 
 import { showClassicItemsAndVariants } from '@helpers/classicEditorSettings'
 import { normalizeTaskTheme } from '@helpers/taskThemes'
+import stripUntitledTaskSpoilerSummary from '@helpers/stripUntitledTaskSpoilerSummary'
 import { getTaskDurationSeconds } from '@helpers/taskTiming'
 import GameTeamLimit from '@components/cabinet/GameTeamLimit'
 import GamePrequelCardAction from '@components/cabinet/GamePrequelCardAction'
@@ -607,7 +608,7 @@ const normalizeMediaFieldString = (value) =>
   decodeHtmlEntities(typeof value === 'string' ? value : '').trim()
 
 const stripHtmlToPlainText = (value) =>
-  String(value || '')
+  stripUntitledTaskSpoilerSummary(value)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|li|blockquote)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
@@ -621,7 +622,7 @@ const stripHtmlToPlainText = (value) =>
     .trim()
 
 const hasMeaningfulRichMarkup = (value) =>
-  /<(?!\/?(p|br|div|span)\b)[^>]+>/i.test(String(value || ''))
+  /<(?!\/?(p|br|div|span|details|summary)\b)[^>]+>/i.test(String(value || ''))
 
 const isActiveGameStatus = (status) =>
   (typeof status === 'string' ? status.toLowerCase() : String(status)) ===

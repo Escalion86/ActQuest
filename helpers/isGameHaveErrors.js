@@ -8,10 +8,11 @@ import {
   normalizeClueEarlyAccessFrom,
 } from './clueEarlyAccess.js'
 import { getRequiredMainCodesValidationError } from './classicGameRules.js'
+import stripUntitledTaskSpoilerSummary from './stripUntitledTaskSpoilerSummary.js'
 import { getTaskClueCountError } from './taskTiming.js'
 
 const stripHtmlToPlainText = (value) =>
-  String(value || '')
+  stripUntitledTaskSpoilerSummary(value)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|h1|h2|h3|h4|h5|h6|li|blockquote)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
