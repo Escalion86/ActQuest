@@ -37,6 +37,7 @@ export default function ClassicTriggerBlocksEditor({ blocks = [], triggers, dire
               value={block.contentRich}
               directory={`${directory}/${block.id}`}
               taskTheme={taskTheme}
+              contentMaxHeight="none"
               disabled={disabled}
               placeholder="Добавьте текст или изображение для команды."
               onChange={({ html }) => {

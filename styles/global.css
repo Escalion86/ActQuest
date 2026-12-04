@@ -275,6 +275,7 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
   --aq-spoiler-surface: #f8fafc;
   --aq-spoiler-border: #cbd5e1;
   --aq-spoiler-accent: #0369a1;
+  --aq-spoiler-danger: #b91c1c;
   min-width: 0;
   margin: 0.75em 0;
   border: 1px solid var(--aq-task-border, var(--aq-spoiler-border));
@@ -286,6 +287,7 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
   --aq-spoiler-surface: #162033;
   --aq-spoiler-border: #475569;
   --aq-spoiler-accent: #7dd3fc;
+  --aq-spoiler-danger: #fca5a5;
 }
 
 .aq-task-spoiler > summary {
@@ -306,10 +308,26 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
   outline-offset: -2px;
 }
 
+.aq-task-spoiler__editor-tools {
+  padding: 8px 12px;
+}
+
+.aq-task-spoiler__editor-row,
+.aq-task-spoiler__confirmation:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aq-task-spoiler__editor-row {
+  align-items: flex-end;
+}
+
 .aq-task-spoiler__editor-title:not([hidden]) {
   display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
   gap: 4px;
-  padding: 8px 12px;
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -327,6 +345,59 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 .aq-task-spoiler__editor-title input:focus-visible {
   outline: 2px solid var(--aq-task-accent, var(--aq-spoiler-accent));
   outline-offset: -2px;
+}
+
+.aq-task-spoiler__action {
+  max-width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--aq-task-border, var(--aq-spoiler-border));
+  border-radius: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  white-space: normal;
+}
+
+.aq-task-spoiler__editor-row > .aq-task-spoiler__action {
+  margin-inline-start: auto;
+}
+
+.aq-task-spoiler__action--danger {
+  color: var(--aq-spoiler-danger);
+}
+
+.aq-task-theme .aq-task-spoiler__action--danger {
+  color: light-dark(#b91c1c, #fca5a5);
+}
+
+.aq-task-spoiler__action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.aq-task-spoiler__confirmation {
+  margin-top: 8px;
+  border: 1px solid var(--aq-task-border, var(--aq-spoiler-border));
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 0.875rem;
+}
+
+.aq-task-spoiler__confirmation > span {
+  flex-basis: 100%;
+}
+
+@media (hover: hover) {
+  .aq-task-spoiler__action:hover {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+
+@media (pointer: coarse) {
+  .aq-task-spoiler__action,
+  .aq-task-spoiler__editor-title input {
+    min-height: 44px;
+  }
 }
 
 .aq-task-spoiler > .aq-task-spoiler__body {

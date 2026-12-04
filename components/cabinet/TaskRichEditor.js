@@ -1679,6 +1679,8 @@ const TaskRichEditor = ({
       content: normalizedContentValue,
       editable: !disabled,
       immediatelyRender: false,
+      // Текст буфера формирует расширение спойлера по скопированному фрагменту.
+      enableCoreExtensions: { clipboardTextSerializer: false },
       editorProps: {
         attributes: {
           class: editorClassName,

@@ -1,9 +1,12 @@
-import { getText, Node } from '@tiptap/core'
-import { TextSelection } from '@tiptap/pm/state'
+import { getText, getTextBetween, getTextSerializersFromSchema, Node } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
+import { Slice } from '@tiptap/pm/model'
+import { Plugin, Selection, TextSelection } from '@tiptap/pm/state'
 
 const DEFAULT_LABEL = 'Показать содержимое'
 const UNTITLED_ATTRIBUTE = 'data-aq-spoiler-untitled'
 const BODY_SELECTOR = ':scope > .aq-task-spoiler__body'
+let nextSpoilerViewId = 0
 
 const createSpoilerNodeView = ({ node, editor, view, getPos }) => {
   const document = view.dom.ownerDocument
@@ -13,9 +16,14 @@ const createSpoilerNodeView = ({ node, editor, view, getPos }) => {
   const summary = document.createElement('summary')
   summary.contentEditable = 'false'
 
+  const tools = document.createElement('div')
+  tools.className = 'aq-task-spoiler__editor-tools'
+  tools.contentEditable = 'false'
+  const row = document.createElement('div')
+  row.className = 'aq-task-spoiler__editor-row'
+
   const label = document.createElement('label')
   label.className = 'aq-task-spoiler__editor-title'
-  label.contentEditable = 'false'
   const caption = document.createElement('span')
   caption.textContent = 'Заголовок спойлера'
   const input = document.createElement('input')
@@ -23,9 +31,62 @@ const createSpoilerNodeView = ({ node, editor, view, getPos }) => {
   input.placeholder = 'Необязательно'
   label.append(caption, input)
 
+  const createAction = (text, danger = false) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'aq-task-spoiler__action'
+    if (danger) button.classList.add('aq-task-spoiler__action--danger')
+    button.textContent = text
+    return button
+  }
+
+  const removeButton = createAction('Удалить спойлер', true)
+  const confirmation = document.createElement('div')
+  confirmation.className = 'aq-task-spoiler__confirmation'
+  confirmation.id = `aq-task-spoiler-confirmation-${++nextSpoilerViewId}`
+  removeButton.setAttribute('aria-controls', confirmation.id)
+  const message = document.createElement('span')
+  message.id = `${confirmation.id}-message`
+  message.textContent = 'Убрать спойлер? Содержимое останется в тексте задания.'
+  const cancelButton = createAction('Отмена')
+  const confirmButton = createAction('Убрать спойлер', true)
+  cancelButton.setAttribute('aria-describedby', message.id)
+  confirmButton.setAttribute('aria-describedby', message.id)
+  confirmation.append(message, cancelButton, confirmButton)
+  row.append(label, removeButton)
+  tools.append(row, confirmation)
+
   const contentDOM = document.createElement('div')
   contentDOM.className = 'aq-task-spoiler__body'
-  dom.append(summary, label, contentDOM)
+  dom.append(summary, tools, contentDOM)
+
+  const setConfirmation = (open) => {
+    confirmation.hidden = !open
+    removeButton.setAttribute('aria-expanded', String(open))
+  }
+
+  const cancelRemoval = () => {
+    setConfirmation(false)
+    removeButton.focus()
+  }
+
+  removeButton.addEventListener('click', () => {
+    if (!editor.isEditable) return
+    setConfirmation(confirmation.hidden)
+    if (!confirmation.hidden) cancelButton.focus()
+  })
+  cancelButton.addEventListener('click', cancelRemoval)
+  confirmButton.addEventListener('click', () => {
+    if (editor.isEditable && editor.commands.unwrapTaskSpoiler(getPos())) {
+      view.focus()
+    }
+  })
+  tools.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || confirmation.hidden) return
+    event.preventDefault()
+    event.stopPropagation()
+    cancelRemoval()
+  })
 
   const syncTitle = (title) => {
     if (input.value !== title) input.value = title
@@ -38,8 +99,9 @@ const createSpoilerNodeView = ({ node, editor, view, getPos }) => {
     if (wasEditable === editable) return
     wasEditable = editable
     summary.hidden = editable
-    label.hidden = !editable
+    tools.hidden = !editable
     dom.open = editable
+    setConfirmation(false)
   }
 
   input.addEventListener('input', () => {
@@ -69,7 +131,7 @@ const createSpoilerNodeView = ({ node, editor, view, getPos }) => {
       return true
     },
     stopEvent(event) {
-      return summary.contains(event.target) || label.contains(event.target)
+      return summary.contains(event.target) || tools.contains(event.target)
     },
     ignoreMutation(mutation) {
       return mutation.type !== 'selection' && !contentDOM.contains(mutation.target)
@@ -128,8 +190,63 @@ export const TaskSpoiler = Node.create({
     return createSpoilerNodeView
   },
 
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        transformCopied: (slice) => {
+          let { content, openStart, openEnd } = slice
+          let copied = slice
+
+          // Узел, открытый с обеих сторон, содержит выделение, но сам не выделен целиком.
+          while (openStart > 0 && openEnd > 0 && content.childCount === 1) {
+            const node = content.firstChild
+            content = node.content
+            openStart -= 1
+            openEnd -= 1
+            if (node.type === this.type) copied = new Slice(content, openStart, openEnd)
+          }
+
+          return copied
+        },
+        clipboardTextSerializer: (slice, view) => {
+          const { doc, schema, selection } = view.state
+          const { $from, to, ranges } = selection
+          const options = { textSerializers: getTextSerializersFromSchema(schema) }
+
+          for (let depth = $from.sharedDepth(to); depth > 0; depth -= 1) {
+            if ($from.node(depth).type === this.type) {
+              return getText(doc.copy(slice.content), options)
+            }
+          }
+
+          return getTextBetween(doc, {
+            from: Math.min(...ranges.map((range) => range.$from.pos)),
+            to: Math.max(...ranges.map((range) => range.$to.pos)),
+          }, options)
+        },
+      },
+    })]
+  },
+
   addCommands() {
     return {
+      unwrapTaskSpoiler: (position) => ({ dispatch, tr }) => {
+        if (!Number.isInteger(position) || position < 0 || position >= tr.doc.content.size) {
+          return false
+        }
+        const spoiler = tr.doc.nodeAt(position)
+        if (spoiler?.type !== this.type) return false
+
+        const start = tr.doc.resolve(position)
+        const index = start.index()
+        if (!start.parent.canReplace(index, index + 1, spoiler.content)) return false
+
+        if (dispatch) {
+          closeHistory(tr).replaceWith(position, position + spoiler.nodeSize, spoiler.content)
+          tr.setSelection(Selection.near(tr.doc.resolve(position))).scrollIntoView()
+        }
+        return true
+      },
       insertTaskSpoiler: () => ({ commands, dispatch, state, tr }) => {
         if (!tr.selection.empty) return commands.wrapIn(this.name)
         if (!dispatch) return true
