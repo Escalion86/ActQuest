@@ -21,6 +21,7 @@ import {
   didGameProcessStepChange,
   releaseGameProcessLock,
 } from '@server/gameProcessLock'
+import getGameCodeRedemption from '@server/getGameCodeRedemption'
 import taskText from 'telegram/func/taskText'
 import { getTimedCluesCountForTask } from '@helpers/taskTiming'
 import { getTaskTimeAdjustmentSeconds } from '@helpers/taskTimeAdjustments'
@@ -558,8 +559,27 @@ const webGameProcessUnlocked = async ({
   const isCorrectCode =
     normalizedCodes.includes(normalizedCode) || isDynamicTimeCode
 
-  // Если код не подходит ни к одной категории — фиксируем ошибку.
+  // Перед записью неверного ввода проверяем коды на всю игру.
   if (!isCorrectCode) {
+    const gameCode = getGameCodeRedemption({
+      game: resolvedGame,
+      gameTeam: resolvedGameTeam,
+      code: normalizedCode,
+      taskIndex: activeTaskIndex,
+    })
+    if (gameCode) {
+      if (!gameCode.timeAdding) return { message: gameCode.message }
+
+      await GamesTeams.findByIdAndUpdate(effectiveTeamId, {
+        $push: { timeAddings: gameCode.timeAdding, codeAttempts: gameCode.codeAttempt },
+      })
+
+      return createBaseResponse({
+        statusMessage: gameCode.message,
+        promptMessage: createPromptMessage(resolvedGame.type),
+      })
+    }
+
     const nextWrongProgress = [...wrongCodes]
     nextWrongProgress[activeTaskIndex] = [...wrongCodesInTask, normalizedCode]
 

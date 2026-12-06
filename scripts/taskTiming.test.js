@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask, getTaskTimingErrors, getRequiredCluesCountForTask, getTaskClueCountError } from '../helpers/taskTiming.js'
 import { getGameValidationErrors } from '../helpers/isGameHaveErrors.js'
+import { getGameCodesValidationErrors } from '../helpers/gameCodes.js'
 import { stripHtmlToPlainText } from '../components/modals/game-edit/sharedHelpers.js'
 import normalizeGameForCabinet from '../helpers/normalizeGameForCabinet.js'
 import { resolveClassicGame } from '../helpers/classicVariants.js'
@@ -107,6 +108,7 @@ test('клиентский редактор разрешает сохранит�
   const validator = source.match(/^const validateTaskEditorRequirements =[\s\S]*?^}/m)?.[0]
   assert.ok(validator)
   const bindings = {
+    getGameCodesValidationErrors,
     getTaskDescriptionText: (task) => task.task || '', hasMeaningfulRichMarkup: () => false,
     getClueText: (clue) => clue.clue || '', sanitizeStringArray: (codes) => codes,
     getEmptyCodePositions: () => [], getRequiredMainCodesValidationError: () => null,

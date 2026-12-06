@@ -34,7 +34,7 @@ test('некорректный порядок использует линейн�
   }
 })
 
-test('preserves manual adjustments and removes system clue penalties on game start', () => {
+test('preserves manual adjustments and clears adjustments from the previous run on game start', () => {
   const preservedBonus = {
     id: 'manual-bonus',
     name: 'Ручной бонус',
@@ -76,6 +76,7 @@ test('preserves manual adjustments and removes system clue penalties on game sta
       removedBySource,
       preservedPenalty,
       preservedNamedAdjustment,
+      { id: 'game-bonus', source: 'game_code', time: -45, scope: 'total_adjustment' },
     ],
   })
 

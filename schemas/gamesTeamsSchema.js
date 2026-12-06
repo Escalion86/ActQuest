@@ -77,6 +77,10 @@ const gamesTeamsSchema = {
     {
       taskIndex: Number,
       code: String,
+      scope: {
+        type: String,
+        enum: ['game'],
+      },
       category: {
         type: String,
         enum: ['main', 'bonus', 'penalty', 'wrong'],

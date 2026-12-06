@@ -6,6 +6,7 @@ import { resolveSessionIdentity } from '@server/gameHistory/gameManageAccess'
 import { normalizeMaxTeams } from '@helpers/gameRegistration'
 import { normalizeTaskTheme } from '@helpers/taskThemes'
 import { hasCustomTaskTiming } from '@helpers/taskTiming'
+import { getGameCodesValidationErrors, normalizeGameCodes } from '@helpers/gameCodes'
 import CRUD from '@server/CRUD'
 import dbConnectGlobal from '@utils/dbConnectGlobal'
 import buildGameResultSnapshots from '@server/buildGameResultSnapshots'
@@ -1090,8 +1091,25 @@ const execute = (request, params) =>
           }
         }
 
-        const classicErrors = validateClassicVariants({ ...existingGame.toObject(), ...updateData })
+        const existingGameData = existingGame.toObject()
+        const candidateGame = { ...existingGameData, ...updateData }
+        const classicErrors = validateClassicVariants(candidateGame)
         if (classicErrors.length) return res.status(400).json({ success: false, error: classicErrors.join(' ') })
+        const hasGameCodesUpdate = Object.prototype.hasOwnProperty.call(updateData, 'gameCodes')
+        const gameCodesErrors = getGameCodesValidationErrors(candidateGame)
+        if (gameCodesErrors.length) {
+          return res.status(400).json({ success: false, error: gameCodesErrors.join(' ') })
+        }
+        if (hasGameCodesUpdate) {
+          updateData.gameCodes = normalizeGameCodes(updateData.gameCodes)
+          if (['started', 'finished', 'closed'].includes(previousStatus) &&
+            JSON.stringify(updateData.gameCodes) !== JSON.stringify(normalizeGameCodes(existingGameData.gameCodes))) {
+            return res.status(409).json({
+              success: false,
+              error: 'После запуска игры нельзя менять бонусные и штрафные коды на всю игру.',
+            })
+          }
+        }
         if (['started', 'finished', 'closed'].includes(existingGame.status) && (hasClassicVariants(existingGame) || hasClassicVariants({ ...existingGame.toObject(), ...updateData }) || hasCustomTaskTiming(existingGame) || hasCustomTaskTiming({ ...existingGame.toObject(), ...updateData })) && !shouldReset) {
           const fields = ['tasks', 'classicItems', 'classicTriggers', 'type', 'taskDuration', 'breakDuration', 'cluesDuration', 'clueIntervals', 'taskDistributionMode']
           const before = normalizeGameForCabinet(existingGame.toObject())
@@ -1165,10 +1183,13 @@ const execute = (request, params) =>
           }
         }
 
+        const checksGameCodeConflicts = hasGameCodesUpdate || Array.isArray(updateData.tasks) ||
+          updateData.classicTriggers !== undefined || updateData.type !== undefined
         let updatedGame = await Games.findOneAndUpdate({
           _id: id,
           stageId: existingGame.stageId ?? null,
           registrationLock: null,
+          ...(checksGameCodeConflicts ? { status: existingGame.status, updatedAt: existingGame.updatedAt ?? null } : {}),
         }, updateData, {
           returnDocument: 'after',
           runValidators: true,
@@ -1191,6 +1212,7 @@ const execute = (request, params) =>
                 clearTimeAddings,
                 clearPrequelProgress,
               }),
+              ...(!clearTimeAddings ? { $pull: { timeAddings: { source: 'game_code' } } } : {}),
             },
           )
           console.info('[game-restart] reset team progress', {

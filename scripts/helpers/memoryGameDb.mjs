@@ -45,6 +45,9 @@ export const memoryGameDb = (initial) => {
         for (const [key, value] of Object.entries(update.$set || update)) {
           if (!key.startsWith('$')) set(doc, key, value)
         }
+        for (const [key, value] of Object.entries(update.$push || {})) {
+          set(doc, key, [...(read(doc, key) || []), value])
+        }
         for (const key of Object.keys(update.$unset || {})) set(doc, key, null, true)
         model.writes.push({ filter: copy(filter), update: copy(update) })
         return copy(options.returnDocument === 'after' ? doc : before)

@@ -54,6 +54,42 @@ test('награждение без временного бонуса и защ�
   assert.equal(repeated.gameTeam.classicProgress.inventory[0].quantity, 3)
   assert.equal(repeated.result.statusCode, 400)
 })
+
+test('коды на всю игру работают на разных этапах, засчитываются один раз и не двигают таймер', () => {
+  const game = makeGame()
+  game.gameCodes = {
+    bonusCodes: [{ key: 'global-bonus', code: 'подарок', bonus: 90 }],
+    penaltyCodes: [{ key: 'global-penalty', code: 'ловушка', penalty: 90, description: 'Досрочная подсказка' }],
+  }
+
+  const started = play(game).gameTeam
+  const bonus = play(game, started, 1, { message: '  ПОДАРОК  ' })
+  assert.equal(bonus.result.message, 'Бонусный код игры принят.')
+  const equipped = play(game, bonus.gameTeam, 2, { message: 'coins' }).gameTeam
+  const completed = play(game, equipped, 3, { message: 'done' }).gameTeam
+  const duringBreak = play(game, completed, 5, { message: 'ловушка' })
+  assert.equal(duringBreak.gameTeam.timeAddings.length, 1)
+
+  const choosing = play(game, duringBreak.gameTeam, 14).gameTeam
+  const selected = play(game, choosing, 15, { action: 'selectVariant', stageId: 'two', variantId: 'b' }).gameTeam
+  const repeated = play(game, selected, 16, { message: 'подарок' })
+  assert.match(repeated.result.message, /уже засчитан/)
+  const penalty = play(game, repeated.gameTeam, 17, { message: 'ловушка' })
+  assert.equal(penalty.result.message, 'Штрафной код игры принят.')
+  assert.equal(penalty.gameTeam.activeNum, 1)
+  assert.deepEqual(penalty.gameTeam.taskFailures, [])
+  assert.deepEqual(penalty.gameTeam.timeAddings.map(({ time, taskIndex, source, scope }) => ({ time, taskIndex, source, scope })), [
+    { time: -90, taskIndex: 0, source: 'game_code', scope: 'total_adjustment' },
+    { time: 90, taskIndex: 1, source: 'game_code', scope: 'total_adjustment' },
+  ])
+  assert.deepEqual(penalty.gameTeam.codeAttempts.filter(({ scope }) => scope === 'game').map(({ taskIndex, category }) => [taskIndex, category]), [
+    [0, 'bonus'], [1, 'penalty'],
+  ])
+  assert.deepEqual(penalty.gameTeam.findedBonusCodes, [['coins'], [], []])
+  assert.deepEqual(penalty.gameTeam.findedPenaltyCodes, [[], [], []])
+  assert.deepEqual(penalty.gameTeam.wrongCodes, [[], [], []])
+})
+
 test('выбор расходует только выбранную цену и не сбрасывает таймер', () => {
   const game = makeGame()
   const choosing = play(game, prepared(game), 15).gameTeam

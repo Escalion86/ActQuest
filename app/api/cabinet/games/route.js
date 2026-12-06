@@ -12,6 +12,7 @@ import {
   resolveGameOrganizerForCreate,
 } from '@helpers/gameOrganizer'
 import canCreateStoryGame from '@helpers/storyGameAccess'
+import { getGameCodesValidationErrors, normalizeGameCodes } from '@helpers/gameCodes'
 import { GameStageError } from '@server/buildGameStageResult'
 import { addGameStageDate } from '@server/gameStages'
 
@@ -131,6 +132,14 @@ export async function POST(request) {
       },
       { status: 403 },
     )
+  }
+
+  if (rawBody?.addToStage !== true && Object.prototype.hasOwnProperty.call(payload, 'gameCodes')) {
+    const errors = getGameCodesValidationErrors({ ...payload, type: gameType })
+    if (errors.length) {
+      return NextResponse.json({ success: false, error: errors.join(' ') }, { status: 400 })
+    }
+    payload.gameCodes = normalizeGameCodes(payload.gameCodes)
   }
 
   const sessionCreatorUserId = resolveSessionUserId(session.user)

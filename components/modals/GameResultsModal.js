@@ -411,9 +411,9 @@ const GameResultsModal = ({
             outOfCompetition: true,
           })),
         ].map((team) => {
-          const manualAddings = Array.isArray(team?.addings) ? team.addings : []
+          const gameAddings = Array.isArray(team?.addings) ? team.addings : []
           const prequelAddings = buildPrequelAdjustmentItems(team, scoringMode)
-          const mergedAddings = [...manualAddings, ...prequelAddings]
+          const mergedAddings = [...gameAddings, ...prequelAddings]
 
           const prequelBonusValue = Number(team?.prequelBonusSeconds ?? team?.prequelBonusPoints) || 0
           const prequelPenaltyValue = Number(team?.prequelPenaltySeconds ?? team?.prequelPenaltyPoints) || 0
@@ -872,7 +872,12 @@ const GameResultsModal = ({
                                     className={`flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${getAdjustmentBadgeClass(item.type)}`}
                                   >
                                     <span className="font-mono font-semibold">{item.display || '—'}</span>
-                                    <span>{item.name || 'Корректировка'}</span>
+                                    <span>
+                                      {item.name || (item.source === 'game_code' ? 'Код на всю игру' : 'Корректировка')}
+                                    </span>
+                                    {item.source === 'game_code' && item.name ? (
+                                      <span className="text-[10px] opacity-80">Код на всю игру</span>
+                                    ) : null}
                                     {item.scope === 'task_elapsed' ? (
                                       <span className="rounded-full border border-current/25 px-1.5 py-0.5 text-[10px] uppercase tracking-wide opacity-80">
                                         учтено во времени задания

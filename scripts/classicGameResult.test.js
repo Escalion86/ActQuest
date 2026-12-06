@@ -44,6 +44,49 @@ test('counts mixed-case bonus and penalty codes in classic result', async () => 
   assert.equal(teamResult.finalSeconds, 330)
 })
 
+test('applies game codes to the final result without adjusting the task timer', async () => {
+  const game = {
+    type: 'classic',
+    taskDuration: 3600,
+    tasks: [{ title: 'Задание' }],
+    result: {
+      teams: [{ _id: 'team-1', name: 'Команда' }],
+      teamsUsers: [{ teamId: 'team-1' }],
+      gameTeams: [{
+        teamId: 'team-1',
+        activeNum: 1,
+        startTime: [new Date('2026-07-15T12:00:00.000Z')],
+        endTime: [new Date('2026-07-15T12:05:00.000Z')],
+        timeAddings: [
+          { source: 'game_code', scope: 'total_adjustment', taskIndex: 0, time: -60 },
+          {
+            source: 'game_code',
+            scope: 'total_adjustment',
+            taskIndex: 0,
+            time: 25,
+            name: 'Досрочная подсказка квеста',
+          },
+        ],
+      }],
+    },
+  }
+
+  const { computed } = await buildGameResultComputed({ game })
+  const [team] = computed.teams
+
+  assert.equal(team.addingsSeconds, -35)
+  assert.equal(team.finalSeconds, 265)
+  assert.equal(team.codeBonusSeconds, 0)
+  assert.equal(team.codePenaltySeconds, 0)
+  assert.deepEqual(
+    team.addings.map(({ scope, source, taskIndex }) => ({ scope, source, taskIndex })),
+    [
+      { scope: 'total_adjustment', source: 'game_code', taskIndex: 0 },
+      { scope: 'total_adjustment', source: 'game_code', taskIndex: 0 },
+    ],
+  )
+})
+
 test('does not apply photo task failure penalty to bonus tasks', async () => {
   const game = {
     type: 'photo',

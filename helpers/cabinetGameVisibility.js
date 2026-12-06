@@ -118,6 +118,7 @@ const sanitizeCabinetGameForViewer = (
 
   return {
     ...game,
+    gameCodes: undefined,
     classicItems: [],
     classicTriggers: [],
     clueEarlyAccessMode: undefined,

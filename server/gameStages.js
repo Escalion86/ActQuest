@@ -11,6 +11,7 @@ import { withGameRegistrationLock, withGameStageRegistrationLock } from './regis
 
 const copiedFields = [
   ...stageRuleFields,
+  'gameCodes',
   'seasonName', 'description', 'descriptionRich', 'descriptionMedia', 'prestartDescriptionRich',
   'image', 'taskTheme', 'useCustomTaskPublicTitles', 'isPrivate', 'orderType', 'startingPlace',
   'finishingPlace', 'showFinishingPlace', 'maxTeams', 'registrationOpen', 'registeredTeamsVisibility',

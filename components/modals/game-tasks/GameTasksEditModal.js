@@ -1,5 +1,6 @@
 import { canManageClassicEditor, showClassicItemsAndVariants } from '@helpers/classicEditorSettings'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { normalizeClassicCode } from '@helpers/classicGameRules'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import { TASK_THEMES, normalizeTaskTheme } from '@helpers/taskThemes'
 import {
@@ -113,6 +114,15 @@ const GameTasksEditModal = ({
   })
 
   const isPhotoGame = selectedGame?.type === 'photo'
+  const isClassicGame = selectedGame?.type === 'classic'
+  const gameCodes = selectedGame?.gameCodes
+  const gameCodeKeys = useMemo(() => new Set(
+    isClassicGame
+      ? [...(gameCodes?.bonusCodes ?? []), ...(gameCodes?.penaltyCodes ?? [])]
+          .map((item) => normalizeClassicCode(item?.code))
+          .filter(Boolean)
+      : [],
+  ), [gameCodes, isClassicGame])
   const supportsCustomTaskPublicTitles = ['classic', 'photo'].includes(
     selectedGame?.type,
   )
@@ -479,6 +489,7 @@ const GameTasksEditModal = ({
       isSaving={isSaving}
       selectedGame={selectedGame}
       selectedGameAgents={selectedGameAgents}
+      gameCodeKeys={gameCodeKeys}
       canViewCodePhotos={canViewCodePhotos}
       isPhotoGame={isPhotoGame}
       useCustomTaskPublicTitles={useCustomTaskPublicTitles}
@@ -909,6 +920,10 @@ GameTasksEditModal.propTypes = {
     taskDistributionMode: PropTypes.oneOf(['linear', 'random']),
     taskDistributionTemplate: PropTypes.arrayOf(PropTypes.arrayOf(PropTypes.number)),
     useCustomTaskPublicTitles: PropTypes.bool,
+    gameCodes: PropTypes.shape({
+      bonusCodes: PropTypes.arrayOf(PropTypes.shape({ code: PropTypes.string })),
+      penaltyCodes: PropTypes.arrayOf(PropTypes.shape({ code: PropTypes.string })),
+    }),
     tasks: PropTypes.array,
   }),
   isEditModalOpen: PropTypes.bool.isRequired,

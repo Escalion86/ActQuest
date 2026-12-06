@@ -96,7 +96,8 @@ const compareTaskBoardEntries = (first, second) => {
 const isCaptainForceClueAdding = (item) => {
   const source = typeof item?.source === 'string' ? item.source.trim() : ''
   const name = typeof item?.name === 'string' ? item.name.trim() : ''
-  return source === 'captain_force_clue' || name.startsWith('Досрочная подсказка')
+  return source === 'captain_force_clue' ||
+    (source !== 'game_code' && name.startsWith('Досрочная подсказка'))
 }
 
 const hasTimeAddingTaskBinding = (item) => {

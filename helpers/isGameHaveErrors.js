@@ -8,6 +8,7 @@ import {
   normalizeClueEarlyAccessFrom,
 } from './clueEarlyAccess.js'
 import { getRequiredMainCodesValidationError } from './classicGameRules.js'
+import { getGameCodesValidationErrors } from './gameCodes.js'
 import stripUntitledTaskSpoilerSummary from './stripUntitledTaskSpoilerSummary.js'
 import { getTaskClueCountError } from './taskTiming.js'
 
@@ -838,6 +839,7 @@ export const getStoryValidationErrors = (game) => {
 export const getGameValidationErrors = (game, gameTeams = []) => {
   const errors = [
     ...validateClassicVariants(game || {}),
+    ...getGameCodesValidationErrors(game || {}),
     ...getTaskDistributionStartErrors(game, gameTeams),
   ]
   const safeGame = game && typeof game === 'object' ? game : {}

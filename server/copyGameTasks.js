@@ -27,7 +27,7 @@ export const copySnapshotFilter = (doc, fields) => ({
 
 export const copyGuardFields = [
   'tasks', 'taskCopyOperations', 'status', 'location', 'type',
-  'creatorUserId', 'creatorTelegramId', 'moderators', 'agents', 'classicItems',
+  'creatorUserId', 'creatorTelegramId', 'moderators', 'agents', 'classicItems', 'gameCodes',
   'taskDistributionMode', 'taskDistributionTemplate', 'stageId', 'registrationLock', 'updatedAt',
 ]
 

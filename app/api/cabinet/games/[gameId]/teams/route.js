@@ -8,6 +8,11 @@ import { LOCATIONS } from '@server/serverConstants'
 import buildGameResultComputed from '@server/buildGameResultComputed'
 import { buildGameTeamPaymentsSummary } from '@server/gameTeamPaymentsSummary'
 import {
+  acquireGameProcessLock,
+  guardGameProgressModel,
+  releaseGameProcessLock,
+} from '@server/gameProcessLock'
+import {
   createTransaction,
   deleteTransaction,
 } from '@server/transactionsService'
@@ -1893,31 +1898,37 @@ export async function PATCH(request, { params }) {
         )
       }
 
-      const beforeHistoryState = await fetchGameHistoryState({
-        db,
-        gameId: normalizedResolvedGameId,
-        game,
-      })
-
       const manualAdjustments = manualAdjustmentsRaw
         .map((item, index) => normalizeManualAdjustment(item, index))
         .filter(Boolean)
 
-      const preservedAutomaticAddings = (
-        Array.isArray(currentGameTeam.timeAddings)
-          ? currentGameTeam.timeAddings
-          : []
-      ).filter((item) => !isManualTeamAdjustment(item))
+      const lock = await acquireGameProcessLock({ GamesTeams: GamesTeamsModel, teamId: gameTeamId })
+      if (!lock.acquired) {
+        return NextResponse.json(
+          { success: false, error: 'Данные команды обновляются. Повторите попытку.' },
+          { status: 409 },
+        )
+      }
 
-      const nextTimeAddings = [
-        ...preservedAutomaticAddings,
-        ...manualAdjustments,
-      ]
+      let beforeHistoryState
+      let nextTimeAddings
+      try {
+        beforeHistoryState = await fetchGameHistoryState({
+          db,
+          gameId: normalizedResolvedGameId,
+          game,
+        })
+        const preservedAutomaticAddings = (lock.gameTeam.timeAddings || [])
+          .filter((item) => !isManualTeamAdjustment(item))
+        nextTimeAddings = [...preservedAutomaticAddings, ...manualAdjustments]
 
-      await GamesTeamsModel.updateOne(
-        { _id: gameTeamId, gameId: normalizedResolvedGameId },
-        { $set: { timeAddings: nextTimeAddings } },
-      )
+        await guardGameProgressModel(GamesTeamsModel, lock).findByIdAndUpdate(
+          gameTeamId,
+          { $set: { timeAddings: nextTimeAddings } },
+        )
+      } finally {
+        await releaseGameProcessLock({ GamesTeams: GamesTeamsModel, teamId: gameTeamId, token: lock.token })
+      }
 
       const currentResult =
         game?.result && typeof game.result === 'object' ? game.result : {}
@@ -2280,6 +2291,12 @@ export async function PATCH(request, { params }) {
       { status: 200 },
     )
   } catch (error) {
+    if (error?.statusCode === 409) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 409 },
+      )
+    }
     console.error(
       'Failed to update out-of-competition flag for game team',
       error,

@@ -1,4 +1,4 @@
-const OMITTED_KEYS = new Set(['__v'])
+const OMITTED_KEYS = new Set(['__v', 'gameProcessLock'])
 
 const isBsonObjectIdLike = (value) =>
   value &&

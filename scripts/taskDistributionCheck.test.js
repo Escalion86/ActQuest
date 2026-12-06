@@ -56,6 +56,21 @@ test('реальная проверка разрешает перестанов�
     assert.equal(result.body.data.hasErrors, false)
   }
 })
+test('Проверить игру возвращает совпадение общего кода с другим заданием как критическую ошибку', async () => {
+  const result = await fixture({
+    type: 'classic',
+    taskDistributionMode: 'linear',
+    tasks: [
+      { title: 'Вход', task: 'Описание', codes: ['entrance'] },
+      { title: 'Гараж', task: 'Описание', codes: ['finish'], penaltyCodes: [{ code: ' Приз ', penalty: 90 }] },
+    ],
+    gameCodes: { bonusCodes: [{ key: 'reward', code: 'ПРИЗ', bonus: 120 }] },
+  })
+
+  assert.equal(result.status, 200)
+  assert.equal(result.body.data.hasErrors, true)
+  assert.match(result.body.data.errors.join(' '), /Критическая ошибка.*«ПРИЗ».*задании №2 «Гараж»/)
+})
 test('реальная проверка учитывает индивидуальный шаблон, его сброс и лимит игроков', async () => {
   const team = { _id: 'registration', teamId: 'team', taskSequence: [2, 0, 1], taskDistributionTemplate: [[2], [0, 1]] }
   assert.deepEqual((await fixture({}, [team])).body.data.errors, [])

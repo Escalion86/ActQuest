@@ -8,6 +8,7 @@ import { canManageGame, buildHistoryActorFromSession, resolveSessionIdentity } f
 import fetchGameHistoryState from '@server/gameHistory/fetchGameHistoryState'
 import recordGameHistoryEntry from '@server/gameHistory/recordGameHistoryEntry'
 import buildGameHistorySnapshot from '@server/gameHistory/buildGameHistorySnapshot'
+import { getGameCodesValidationErrors } from '@helpers/gameCodes'
 import {
   TaskCopyError, buildCopiedTasks, copySnapshotFilter, copyGuardFields,
   extendCopyTemplate, syncCopiedTaskRoutes, taskCopyBlockReason, validateCopyDistribution,
@@ -91,6 +92,8 @@ export async function POST(request, context) {
       const selected = (source.tasks || []).filter((task) => wanted.has(String(task._id)))
       if (selected.length !== taskIds.length) throw new TaskCopyError('Выбранные задания не найдены в сохранённой исходной игре. Обновите список.', 400)
       const copies = buildCopiedTasks(Games, selected)
+      const codeErrors = getGameCodesValidationErrors({ ...target, tasks: [...(target.tasks || []), ...copies] })
+      if (codeErrors.length) throw new TaskCopyError(codeErrors.join(' '), 400)
       const teams = await db.model('GamesTeams').collection.find({ gameId: String(targetId) }).toArray()
       validateCopyDistribution(target, teams)
       const oldCount = target.tasks?.length || 0

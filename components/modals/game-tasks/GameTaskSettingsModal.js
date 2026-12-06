@@ -7,6 +7,7 @@ import ModalSection from '@components/modals/ModalSection'
 import NeonCheckbox from '@components/NeonCheckbox'
 import { TASK_THEMES, normalizeTaskTheme } from '@helpers/taskThemes'
 
+import GameCodesSection, { gameCodesShape } from './sections/GameCodesSection'
 import TaskDistributionSection from './sections/TaskDistributionSection'
 
 const handleCustomTaskPublicTitlesChange = (updateSelectedGame, eventOrChecked) => {
@@ -66,7 +67,7 @@ const GameTaskSettingsModal = ({
   >
     <fieldset
       disabled={isSaving}
-      className="m-0 border-0 p-0 [&_button]:cursor-pointer [&_select]:cursor-pointer"
+      className="m-0 space-y-4 border-0 p-0 [&_button]:cursor-pointer [&_select]:cursor-pointer"
     >
       <ModalSection>
         {['classic', 'photo'].includes(selectedGame.type) ? (
@@ -137,6 +138,19 @@ const GameTaskSettingsModal = ({
           />
         ) : null}
       </ModalSection>
+      {selectedGame.type === 'classic' && (
+        <GameCodesSection
+          gameCodes={selectedGame.gameCodes}
+          tasks={selectedGame.tasks}
+          classicTriggers={selectedGame.classicTriggers}
+          locked={
+            isGameClosed ||
+            ['started', 'finished', 'closed'].includes(selectedGame.status)
+          }
+          disabled={!canEditSelectedGame || isSaving}
+          updateSelectedGame={updateSelectedGame}
+        />
+      )}
     </fieldset>
   </Modal>
 )
@@ -147,9 +161,12 @@ GameTaskSettingsModal.propTypes = {
     id: PropTypes.string,
     name: PropTypes.string,
     type: PropTypes.string,
+    status: PropTypes.string,
+    gameCodes: gameCodesShape,
     taskTheme: PropTypes.string,
     classicItemsAndVariantsEnabled: PropTypes.bool,
     classicItems: PropTypes.array,
+    classicTriggers: PropTypes.array,
     useCustomTaskPublicTitles: PropTypes.bool,
     taskDistributionMode: PropTypes.oneOf(['linear', 'random']),
     taskDistributionTemplate: PropTypes.arrayOf(PropTypes.arrayOf(PropTypes.number)),

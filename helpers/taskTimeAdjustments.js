@@ -1,8 +1,10 @@
 // Корректировки игрового времени задания уже входят в его зачётную длительность.
 export const isTaskTimeAdjustment = (adding) =>
-  adding?.scope === 'task_elapsed' ||
-  adding?.source === 'captain_force_clue' ||
-  (typeof adding?.name === 'string' && adding.name.startsWith('Досрочная подсказка'))
+  adding?.source !== 'game_code' && (
+    adding?.scope === 'task_elapsed' ||
+    adding?.source === 'captain_force_clue' ||
+    (typeof adding?.name === 'string' && adding.name.startsWith('Досрочная подсказка'))
+  )
 
 export const isTimeAddingForTask = (adding, taskIndex, task) => {
   const ids = [task?._id, task?.stageKey, task?.id]

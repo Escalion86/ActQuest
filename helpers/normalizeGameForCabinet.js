@@ -1,4 +1,5 @@
 import { showClassicItemsAndVariants } from './classicEditorSettings.js'
+import { normalizeGameCodes } from './gameCodes.js'
 import { normalizeTaskTheme } from './taskThemes.js'
 import { ensureDateISOString } from './idAndDate.js'
 import {
@@ -730,6 +731,7 @@ const normalizeGameForCabinet = (game) => {
     prices: normalizePrices(game.prices),
     finances: normalizeFinances(game.finances),
     tasks: normalizeTasks(game.tasks),
+    gameCodes: normalizeGameCodes(game.gameCodes),
     classicItemsAndVariantsEnabled: showClassicItemsAndVariants(game),
     classicItems: game.classicItems || [],
     classicTriggers: game.classicTriggers || [],

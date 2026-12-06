@@ -125,7 +125,8 @@ const isCaptainForceClueAdding = (item) => {
   const source = typeof item?.source === 'string' ? item.source.trim() : ''
   const name = typeof item?.name === 'string' ? item.name.trim() : ''
   return (
-    source === 'captain_force_clue' || name.startsWith('Досрочная подсказка')
+    source === 'captain_force_clue' ||
+    (source !== 'game_code' && name.startsWith('Досрочная подсказка'))
   )
 }
 
@@ -143,6 +144,15 @@ const normalizeTimeAddingScope = (item) => {
   if (scope === 'task_elapsed') return 'task_elapsed'
   if (scope === 'total_adjustment') return 'total_adjustment'
   return 'total_adjustment'
+}
+
+const getResultAdjustmentDescription = (item, seconds) => {
+  const name = typeof item?.name === 'string' ? item.name.trim() : ''
+  if (item?.source === 'game_code') {
+    const label = seconds < 0 ? 'Бонусный код на всю игру' : 'Штрафной код на всю игру'
+    return name ? `${label} · ${name}` : label
+  }
+  return name ? `Орг. корректировка: ${name}` : 'Орг. корректировка'
 }
 
 const normalizeId = (value) => {
@@ -1220,11 +1230,7 @@ const GameBlock = ({ game, isDarkTheme }) => {
                       : 'penalty',
                   seconds: absSeconds,
                   display: item?.display || toHHMMSS(absSeconds, true),
-                  description:
-                    typeof item?.name === 'string' &&
-                    item.name.trim().length > 0
-                      ? `Орг. корректировка: ${item.name.trim()}`
-                      : 'Орг. корректировка',
+                  description: getResultAdjustmentDescription(item, rawSeconds),
                 }
               })
               .filter(Boolean)
@@ -1298,11 +1304,7 @@ const GameBlock = ({ game, isDarkTheme }) => {
                   type: rawSeconds < 0 ? 'bonus' : 'penalty',
                   seconds: absSeconds,
                   display: toHHMMSS(absSeconds, true),
-                  description:
-                    typeof item?.name === 'string' &&
-                    item.name.trim().length > 0
-                      ? `Орг. корректировка: ${item.name.trim()}`
-                      : 'Орг. корректировка',
+                  description: getResultAdjustmentDescription(item, rawSeconds),
                 }
               })
               .filter(Boolean)

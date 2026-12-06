@@ -490,6 +490,28 @@ const PrequelConfigSchema = new Schema(
 )
 
 const gamesSchema = {
+  gameCodes: {
+    bonusCodes: {
+      type: [{
+        _id: false,
+        key: { type: String, trim: true, required: true },
+        code: { type: String, trim: true, required: true },
+        bonus: { type: Number, min: 0, required: true },
+        description: { type: String, trim: true, default: '' },
+      }],
+      default: [],
+    },
+    penaltyCodes: {
+      type: [{
+        _id: false,
+        key: { type: String, trim: true, required: true },
+        code: { type: String, trim: true, required: true },
+        penalty: { type: Number, min: 0, required: true },
+        description: { type: String, trim: true, default: '' },
+      }],
+      default: [],
+    },
+  },
   classicItemsAndVariantsEnabled: { type: Boolean, default: undefined },
   classicItems: {
     type: [{ id: String, title: String, description: String, image: String, kind: { type: String, enum: ['unique', 'stackable'] }, effect: { type: Schema.Types.Mixed, default: null } }],

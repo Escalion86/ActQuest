@@ -65,6 +65,7 @@ import {
   getTaskDuplicateCodeConflicts,
 } from '@helpers/getTaskDuplicateCodeConflicts'
 import { getRequiredMainCodesValidationError } from '@helpers/classicGameRules'
+import { getGameCodesValidationErrors, normalizeGameCodes } from '@helpers/gameCodes'
 import {
   canManageCabinetGameFinances,
   canViewPublishedGameTasks,
@@ -1159,6 +1160,7 @@ const buildUpdatePayload = (game) => {
     prices,
     finances,
     tasks: tasksWithAllowedAgents,
+    gameCodes: normalizeGameCodes(game.type === 'classic' ? game.gameCodes : undefined),
     classicItemsAndVariantsEnabled: showClassicItemsAndVariants(game),
     classicItems: game.classicItems || [],
     classicTriggers: game.classicTriggers || [],
@@ -1200,7 +1202,12 @@ const getClueText = (clue) => {
 }
 
 const validateTaskEditorRequirements = (game) => {
-  const issues = []
+  const issues = game?.type === 'classic'
+    ? getGameCodesValidationErrors(game).map((message) => ({
+        isBlocking: true,
+        message,
+      }))
+    : []
   const tasks = Array.isArray(game?.tasks) ? game.tasks : []
   const isPhotoGame = String(game?.type || '').toLowerCase() === 'photo'
 
@@ -3214,6 +3221,7 @@ const GamesPage = ({
 
         if (createGameCloneOptions.tasks) {
           baseDraft.taskTheme = normalizeTaskTheme(normalizedSource.taskTheme)
+          baseDraft.gameCodes = normalizeGameCodes(normalizedSource.gameCodes)
           baseDraft.classicItemsAndVariantsEnabled = showClassicItemsAndVariants(normalizedSource)
           baseDraft.classicItems = JSON.parse(JSON.stringify(normalizedSource.classicItems || []))
           baseDraft.classicTriggers = JSON.parse(JSON.stringify(normalizedSource.classicTriggers || []))
@@ -6180,6 +6188,14 @@ const GamesPage = ({
           message: successMessage,
         })
       } catch (error) {
+        if (actionId === 'start_game') {
+          const validation = error?.payload?.data
+          const errors = Array.isArray(validation?.errors) ? validation.errors : []
+          const warnings = Array.isArray(validation?.warnings) ? validation.warnings : []
+          if (errors.length || warnings.length) {
+            setStatusValidationResult({ hasErrors: errors.length > 0, errors, warnings })
+          }
+        }
         const message = error?.message || 'Не удалось обновить статус игры'
         setFeedback({ type: 'error', message })
         setToastEvent({

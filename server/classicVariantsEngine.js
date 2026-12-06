@@ -7,6 +7,7 @@ import { applyClassicItemEffect, waiveClassicPenalty } from './classicItemEffect
 import { getClassicPenaltyCandidates, getClassicFoundMainCodesCount } from '../helpers/classicItemProgress.js'
 import { getTimeAddingSeconds, isTimeAddingForTask, isTaskTimeAdjustment } from '../helpers/taskTimeAdjustments.js'
 import { activateClassicTriggers, getClassicItemTriggers, getClassicTriggerCodes } from '../helpers/classicTriggers.js'
+import getGameCodeRedemption from './getGameCodeRedemption.js'
 
 export const CLASSIC_PROGRESS_FIELDS = ['activeNum', 'taskSequence', 'startTime', 'endTime', 'findedCodes', 'findedBonusCodes', 'findedPenaltyCodes', 'wrongCodes', 'codeAttempts', 'forcedClues', 'taskFailures', 'timeAddings', 'classicProgress']
 const clone = (value) => JSON.parse(JSON.stringify(value))
@@ -205,8 +206,17 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
       const main = (effective.codes || []).some((value) => normalizeClassicCode(value) === code) || (effective.codes?.[0] === '[time]' && code === dynamicTimeCode)
       const category = bonus ? 'bonus' : penalty ? 'penalty' : main ? 'main' : 'wrong'
       const codeTriggers = getClassicTriggerCodes(game, code)
+      const gameCode = category === 'wrong' && !codeTriggers.length
+        ? getGameCodeRedemption({ game, gameTeam: team, code, taskIndex: index, now })
+        : null
       const key = { bonus: 'findedBonusCodes', penalty: 'findedPenaltyCodes', main: 'findedCodes', wrong: 'wrongCodes' }[category]
-      if (category === 'wrong' && codeTriggers.length) {
+      if (gameCode) {
+        if (gameCode.timeAdding) {
+          team.timeAddings.push(gameCode.timeAdding)
+          team.codeAttempts.push(gameCode.codeAttempt)
+          reply.message = gameCode.message
+        } else fail(gameCode.message, 400)
+      } else if (category === 'wrong' && codeTriggers.length) {
         reply.message = activateClassicTriggers(progress, codeTriggers) ? 'Код принят. Скрытые блоки открыты.' : 'Этот код уже активировал триггер.'
       } else if (category !== 'wrong' && team[key][index].some((value) => normalizeClassicCode(value) === code)) fail('Такой код уже найден.', 400)
       else {

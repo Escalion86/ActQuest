@@ -42,7 +42,7 @@ const buildGameStartProgressUpdate = ({
     codeAttempts: [],
     photos,
     taskFailures: [],
-    timeAddings: removeCluePenalties(timeAddings),
+    timeAddings: removeCluePenalties(timeAddings).filter((adding) => adding?.source !== 'game_code'),
     forcedClues: startImmediately ? new Array(gameTasksCount).fill(0) : [],
     storyProgress,
     classicProgress: null,

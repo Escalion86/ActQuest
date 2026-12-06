@@ -43,6 +43,36 @@ test('обычный web-движок использует собственны�
   assert.equal(control.data.teams[0].cluesReceived, 1)
 })
 
+test('обычный web-движок начисляет код игры один раз и показывает этап ввода в Game Control', async () => {
+  const f = fixture({ active: 1 })
+  await f.db.model('Games').updateOne({ _id: 'game' }, {
+    $set: {
+      gameCodes: {
+        bonusCodes: [{ key: 'game-bonus', code: 'ПРИЗ', bonus: 120, description: '' }],
+        penaltyCodes: [],
+      },
+    },
+  })
+
+  const [first, second] = await Promise.all([
+    f.request({ message: '  Приз ' }),
+    f.request({ message: 'приз' }),
+  ])
+  assert.ok(first.success || second.success)
+  assert.deepEqual(f.team().timeAddings.map(({ source, taskIndex, time }) =>
+    ({ source, taskIndex, time })), [{ source: 'game_code', taskIndex: 1, time: -120 }])
+  assert.equal(f.team().codeAttempts.length, 1)
+
+  const control = await f.control()
+  assert.equal(control.success, true)
+  const { teamProgressStats } = control.data.teams[0]
+  assert.equal(teamProgressStats.totalAddingsBonusSeconds, 120)
+  assert.deepEqual(teamProgressStats.tasks[0].bonusCodes, [])
+  assert.deepEqual(teamProgressStats.tasks[1].bonusCodes.map(({ code, scope }) => ({ code, scope })), [
+    { code: 'приз', scope: 'game' },
+  ])
+})
+
 test('досрочная подсказка берёт остаток до её конкретного момента, а не равный интервал', async () => {
   const f = fixture()
   const state = await f.request({ action: 'forceClue', stageId: 'stage-first' })
@@ -140,7 +170,7 @@ test('Mongoose и копирование заданий сохраняют ин�
   assert.equal(old.tasks[0].allowIncompleteClues, false)
 })
 
-test('настоящий запуск игры блокируется без галочки и проходит после её сохранения', async () => {
+test('запуск блокируется из-за нехватки подсказок или дублирования кода на всю игру', async () => {
   const game = { _id: 'game', location: 'krsk', name: 'Проверка подсказок', status: 'active', type: 'classic', startingPlace: 'Старт', finishingPlace: 'Финиш', taskDuration: 3600, cluesDuration: 900,
     tasks: [{ _id: 'task', title: 'Задание', task: 'Описание', codes: ['done'], clues: [{ clue: 'Одна подсказка' }] }],
   }
@@ -159,7 +189,16 @@ test('настоящий запуск игры блокируется без г�
   assert.match(denied.errors.join(' '), /недостаточно подсказок \(1\/3\)/)
   assert.equal(db.model('Games').docs[0].status, 'active')
   assert.equal(db.model('Games').writes.length, 0)
-  db.model('Games').docs[0].tasks[0].allowIncompleteClues = true
+  const savedGame = db.model('Games').docs[0]
+  savedGame.tasks[0].allowIncompleteClues = true
+  savedGame.gameCodes = { penaltyCodes: [{ key: 'trap', code: ' DONE ', penalty: 90 }] }
+  const codeConflict = await start(params)
+  assert.equal(codeConflict.success, false)
+  assert.match(codeConflict.errors.join(' '), /Критическая ошибка.*«DONE».*задании №1/)
+  assert.equal(savedGame.status, 'active')
+  assert.equal(db.model('Games').writes.length, 0)
+
+  savedGame.gameCodes.penaltyCodes[0].code = 'trap'
   const started = await start(params)
   assert.ok(started.success !== false)
   assert.equal(db.model('Games').docs[0].status, 'started')

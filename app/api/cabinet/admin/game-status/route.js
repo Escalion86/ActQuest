@@ -202,6 +202,7 @@ const normalizeCodeAttemptEntry = (entry) => {
     category: normalizedCategory,
     status: normalizedStatus,
     source: normalizedSource,
+    scope: entry.scope === 'game' ? 'game' : null,
     createdAt: normalizeIsoDate(entry.createdAt),
   }
 }
@@ -238,7 +239,8 @@ const getTaskIdValue = (task) =>
 const isCaptainForceClueAdding = (adding) => {
   const source = normalizeText(adding?.source)
   const name = normalizeText(adding?.name)
-  return source === 'captain_force_clue' || name.startsWith('Досрочная подсказка')
+  return source === 'captain_force_clue' ||
+    (source !== 'game_code' && name.startsWith('Досрочная подсказка'))
 }
 
 const hasTimeAddingTaskBinding = (adding) => {
@@ -1475,6 +1477,7 @@ export async function GET(request) {
           codes.map((code) => {
             const matched = attempts.find(
               (entry) =>
+                entry.scope !== 'game' &&
                 entry.category === category &&
                 entry.status === 'accepted' &&
                 entry.code === code,
@@ -1486,8 +1489,22 @@ export async function GET(request) {
             }
           })
 
+        const getAcceptedGameCodes = (category) =>
+          attempts
+            .filter((entry) =>
+              entry.scope === 'game' && entry.category === category && entry.status === 'accepted',
+            )
+            .map((entry) => ({
+              code: entry.code,
+              enteredAt: entry.createdAt,
+              source: entry.source,
+              scope: entry.scope,
+            }))
+
         const wrongAttemptsWithTime = attempts
-          .filter((entry) => entry.status === 'rejected' || entry.category === 'wrong')
+          .filter((entry) =>
+            entry.scope !== 'game' && (entry.status === 'rejected' || entry.category === 'wrong'),
+          )
           .map((entry) => ({
             code: entry.code,
             enteredAt: entry.createdAt || null,
@@ -1529,8 +1546,8 @@ export async function GET(request) {
           hasConfiguredBonusCodes,
           hasConfiguredPenaltyCodes,
           mainCodes: enrichCodes(mainCodesFound, 'main'),
-          bonusCodes: enrichCodes(bonusCodesFound, 'bonus'),
-          penaltyCodes: enrichCodes(penaltyCodesFound, 'penalty'),
+          bonusCodes: [...enrichCodes(bonusCodesFound, 'bonus'), ...getAcceptedGameCodes('bonus')],
+          penaltyCodes: [...enrichCodes(penaltyCodesFound, 'penalty'), ...getAcceptedGameCodes('penalty')],
           wrongCodes: wrongAttemptsWithTime,
         }
       })

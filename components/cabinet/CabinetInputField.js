@@ -12,6 +12,8 @@ const CabinetInputField = ({
   onChange,
   placeholder,
   disabled,
+  invalid,
+  describedBy,
   autoComplete,
   inputClassName,
   containerClassName,
@@ -32,6 +34,8 @@ const CabinetInputField = ({
       onChange={onChange}
       placeholder={placeholder}
       disabled={disabled}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       autoComplete={autoComplete}
       className={inputClassName || DEFAULT_INPUT_CLASS}
     />
@@ -46,6 +50,8 @@ CabinetInputField.propTypes = {
   onChange: PropTypes.func.isRequired,
   placeholder: PropTypes.string,
   disabled: PropTypes.bool,
+  invalid: PropTypes.bool,
+  describedBy: PropTypes.string,
   autoComplete: PropTypes.string,
   inputClassName: PropTypes.string,
   containerClassName: PropTypes.string,

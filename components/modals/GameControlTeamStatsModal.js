@@ -97,6 +97,9 @@ const CodeList = ({ title, items, tone }) => {
               >
                 {item.code}
               </span>
+              {item.scope === 'game' && (
+                <span className="text-slate-400">На всю игру</span>
+              )}
               <span className="text-slate-500">{formatDateTime(item.enteredAt)}</span>
             </div>
           ))}
@@ -115,6 +118,7 @@ CodeList.propTypes = {
     PropTypes.shape({
       code: PropTypes.string,
       enteredAt: PropTypes.string,
+      scope: PropTypes.oneOf(['game']),
     }),
   ),
 }
@@ -390,14 +394,14 @@ const GameControlTeamStatsModal = ({
                   {task.itemEffects?.length > 0 && <div className="space-y-1 rounded-lg border border-cyan-200 p-2 text-xs dark:border-cyan-800 sm:col-span-2"><p className="font-semibold">Применение предметов</p>{task.itemEffects.map((effect) => <p key={effect.key}>{effect.title}: {effect.description} · {formatDateTime(effect.at)}</p>)}</div>}
                   {task.timeBonuses?.length > 0 && <div className="space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200 sm:col-span-2"><p className="font-semibold">Бонусы предметов — уже учтены во времени задания</p>{task.timeBonuses.map((bonus, index) => <p key={index}>{bonus.name}: −{formatSeconds(bonus.seconds)} · {formatDateTime(bonus.createdAt)}</p>)}</div>}
                   <CodeList title="Основные коды" tone="main" items={task.mainCodes} />
-                  {task.hasConfiguredBonusCodes && (
+                  {(task.hasConfiguredBonusCodes || task.bonusCodes?.length > 0) && (
                     <CodeList
                       title="Бонусные коды"
                       tone="bonus"
                       items={task.bonusCodes}
                     />
                   )}
-                  {task.hasConfiguredPenaltyCodes && (
+                  {(task.hasConfiguredPenaltyCodes || task.penaltyCodes?.length > 0) && (
                     <CodeList
                       title="Штрафные коды"
                       tone="penalty"

@@ -30,7 +30,7 @@ import {
   TaskWarningIcon,
   AccordionChevronIcon,
 } from '@components/modals/game-edit/sharedIcons'
-import { getRequiredMainCodesValidationError } from '@helpers/classicGameRules'
+import { getRequiredMainCodesValidationError, normalizeClassicCode } from '@helpers/classicGameRules'
 import TaskTimingFields from '../TaskTimingFields'
 import TaskClueCoverage from '../TaskClueCoverage'
 import { getTaskClueCountError } from '@helpers/taskTiming'
@@ -48,6 +48,20 @@ const compactLabelClassName =
   'text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-200'
 const compactInputClassName =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-primary focus:outline-none dark:border-slate-700 dark:bg-slate-900/70 dark:text-white'
+const codeCardClassName =
+  'border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60'
+const codeConflictCardClassName =
+  'border-rose-400 bg-rose-50/80 ring-1 ring-rose-300/60 dark:border-rose-500/70 dark:bg-rose-500/10 dark:ring-rose-500/25'
+
+const renderGameCodeConflict = (id, hasConflict) => (
+  <span
+    id={id}
+    aria-live="polite"
+    className={hasConflict ? 'block px-2 pb-1 text-xs font-semibold text-rose-700 dark:text-rose-200' : 'sr-only'}
+  >
+    {hasConflict ? 'Совпадает с кодом на всю игру' : ''}
+  </span>
+)
 
 const requiredMark = (
   <span className="ml-1 text-rose-500" aria-hidden="true">
@@ -71,6 +85,7 @@ const TaskItem = ({
   isSaving,
   selectedGame,
   selectedGameAgents,
+  gameCodeKeys,
   canViewCodePhotos,
   isPhotoGame,
   useCustomTaskPublicTitles,
@@ -174,6 +189,16 @@ const TaskItem = ({
     Array.from(codeDuplicateCounts.entries())
       .filter(([, count]) => count > 1)
       .map(([key]) => key),
+  )
+  const hasGameCodeConflict = (code) =>
+    Boolean(gameCodeKeys?.has(normalizeClassicCode(code)))
+  const containsGameCodeConflict = (content) =>
+    (content?.codes ?? []).some(hasGameCodeConflict) ||
+    (content?.bonusCodes ?? []).some((entry) => hasGameCodeConflict(entry?.code)) ||
+    (content?.penaltyCodes ?? []).some((entry) => hasGameCodeConflict(entry?.code))
+  const hasTaskGameCodeConflict = !contentOnly && gameCodeKeys?.size > 0 && (
+    containsGameCodeConflict(task) ||
+    (task.variants ?? []).some((variant) => containsGameCodeConflict(variant?.content))
   )
   const rawRequiredCodes = task?.numCodesToCompliteTask
   const requiredCodesCount =
@@ -428,6 +453,9 @@ const TaskItem = ({
                 </svg>
               </span>
             ) : null}
+            {hasTaskGameCodeConflict && (
+              <TaskWarningIcon title="Есть совпадения с кодами на всю игру" />
+            )}
             {hasTaskValidationErrors ? (
               <TaskWarningIcon title="В задании есть незаполненные обязательные поля" />
             ) : null}
@@ -1110,6 +1138,9 @@ const TaskItem = ({
                     const isDuplicateCode =
                       normalizedCodeKey &&
                       duplicateCodeKeys.has(normalizedCodeKey)
+                    const hasConflict = hasGameCodeConflict(codeValue)
+                    const codeFieldId = `task-code-${task.id}-${codeIndex}`
+                    const conflictId = `${codeFieldId}-game-conflict`
                     const codeBadgeLabel = normalizedCodeKey
                       ? `Код ${codeIndex + 1}`
                       : '-'
@@ -1128,9 +1159,9 @@ const TaskItem = ({
                           })
                         }}
                         className={`relative overflow-hidden rounded-2xl border p-2 ${
-                          isDuplicateCode
-                            ? 'border-rose-400 bg-rose-50/80 ring-1 ring-rose-300/60 dark:border-rose-500/70 dark:bg-rose-500/10 dark:ring-rose-500/25'
-                            : 'border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60'
+                          isDuplicateCode || hasConflict
+                            ? codeConflictCardClassName
+                            : codeCardClassName
                         }`}
                       >
                         <summary className="w-full max-w-full overflow-hidden text-sm font-medium list-none cursor-pointer rounded-xl text-slate-700 marker:content-none dark:text-slate-100">
@@ -1176,14 +1207,18 @@ const TaskItem = ({
                               <AccordionChevronIcon isOpen={isExpanded} />
                             </div>
                           </div>
+                          {renderGameCodeConflict(conflictId, hasConflict)}
                         </summary>
                         <div className="flex flex-col gap-2 mt-2 sm:flex-row sm:items-center">
                           <CabinetInputField
-                            id={`task-code-${task.id}-${codeIndex}`}
-                            label={null}
+                            id={codeFieldId}
+                            label="Код"
+                            labelClassName="sr-only"
                             type="text"
                             value={codeValue}
                             disabled={!canEditSelectedGame || isSaving}
+                            invalid={hasConflict}
+                            describedBy={hasConflict ? conflictId : undefined}
                             onChange={(event) =>
                               handleTaskCodeChange(
                                 task.id,
@@ -1421,6 +1456,9 @@ const TaskItem = ({
                   {task.penaltyCodes.map((penalty, penaltyIndex) => {
                     const accordionKey = `${task.id}-penalty-${penaltyIndex}`
                     const isExpanded = expandedCodeAccordions.has(accordionKey)
+                    const hasConflict = hasGameCodeConflict(penalty.code)
+                    const codeFieldId = `task-penalty-code-${penalty.id}`
+                    const conflictId = `${codeFieldId}-game-conflict`
                     return (
                       <details
                         key={penalty.id}
@@ -1435,7 +1473,9 @@ const TaskItem = ({
                             return next
                           })
                         }}
-                        className="relative p-2 overflow-hidden border rounded-2xl border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60"
+                        className={`relative overflow-hidden rounded-2xl border p-2 ${
+                          hasConflict ? codeConflictCardClassName : codeCardClassName
+                        }`}
                       >
                         <summary className="w-full max-w-full overflow-hidden text-sm font-medium list-none cursor-pointer rounded-xl text-slate-700 marker:content-none dark:text-slate-100">
                           <div className="absolute top-0 left-0 shrink-0 rounded-br-full border-b border-r border-rose-300/70 bg-rose-100/80 px-3 py-0 text-[11px] font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">
@@ -1467,14 +1507,17 @@ const TaskItem = ({
                               <AccordionChevronIcon isOpen={isExpanded} />
                             </div>
                           </div>
+                          {renderGameCodeConflict(conflictId, hasConflict)}
                         </summary>
                         <div className="grid gap-3 mt-2 md:grid-cols-4">
                           <CabinetInputField
-                            id={`task-penalty-code-${penalty.id}`}
+                            id={codeFieldId}
                             label="Код"
                             type="text"
                             value={penalty.code}
                             disabled={!canEditSelectedGame || isSaving}
+                            invalid={hasConflict}
+                            describedBy={hasConflict ? conflictId : undefined}
                             onChange={(event) =>
                               handlePenaltyCodeChange(
                                 task.id,
@@ -1608,6 +1651,9 @@ const TaskItem = ({
                   {task.bonusCodes.map((bonus, bonusIndex) => {
                     const accordionKey = `${task.id}-bonus-${bonusIndex}`
                     const isExpanded = expandedCodeAccordions.has(accordionKey)
+                    const hasConflict = hasGameCodeConflict(bonus.code)
+                    const codeFieldId = `task-bonus-code-${bonus.id}`
+                    const conflictId = `${codeFieldId}-game-conflict`
                     return (
                       <details
                         key={bonus.id}
@@ -1622,7 +1668,9 @@ const TaskItem = ({
                             return next
                           })
                         }}
-                        className="relative p-2 overflow-hidden border rounded-2xl border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60"
+                        className={`relative overflow-hidden rounded-2xl border p-2 ${
+                          hasConflict ? codeConflictCardClassName : codeCardClassName
+                        }`}
                       >
                         <summary className="w-full max-w-full overflow-hidden text-sm font-medium list-none cursor-pointer rounded-xl text-slate-700 marker:content-none dark:text-slate-100">
                           <div className="absolute top-0 left-0 shrink-0 rounded-br-full border-b border-r border-emerald-300/70 bg-emerald-100/80 px-3 py-0 text-[11px] font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">
@@ -1654,14 +1702,17 @@ const TaskItem = ({
                               <AccordionChevronIcon isOpen={isExpanded} />
                             </div>
                           </div>
+                          {renderGameCodeConflict(conflictId, hasConflict)}
                         </summary>
                         <div className="grid gap-3 mt-2 md:grid-cols-4">
                           <CabinetInputField
-                            id={`task-bonus-code-${bonus.id}`}
+                            id={codeFieldId}
                             label="Код"
                             type="text"
                             value={bonus.code}
                             disabled={!canEditSelectedGame || isSaving}
+                            invalid={hasConflict}
+                            describedBy={hasConflict ? conflictId : undefined}
                             onChange={(event) =>
                               handleBonusCodeChange(
                                 task.id,
@@ -1871,6 +1922,7 @@ TaskItem.propTypes = {
     tasks: PropTypes.array,
   }),
   selectedGameAgents: PropTypes.array,
+  gameCodeKeys: PropTypes.instanceOf(Set),
   canViewCodePhotos: PropTypes.bool,
   isPhotoGame: PropTypes.bool.isRequired,
   useCustomTaskPublicTitles: PropTypes.bool.isRequired,

@@ -96,7 +96,7 @@ const sanitizeGameForPublicRead = (game, viewer = {}) => {
   const prequel = prequels[0] || sanitizePrequel(source.prequel)
   const storyAccusation = source?.storyAccusation || {}
 
-  const { taskCopyOperations: _taskCopyOperations, ...publicSource } = source
+  const { taskCopyOperations: _taskCopyOperations, gameCodes: _gameCodes, ...publicSource } = source
 
   return {
     ...publicSource,
