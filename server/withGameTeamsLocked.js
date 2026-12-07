@@ -15,11 +15,15 @@ export default async function withGameTeamsLocked({ db, gameId }, callback) {
   const renew = async () => {
     for (const { model, lock } of [...held]) {
       const now = new Date()
-      const result = await model.updateOne({
-        _id: lock.gameTeam._id,
-        'gameProcessLock.token': lock.token,
-        'gameProcessLock.expiresAt': { $gt: now },
-      }, { $set: { 'gameProcessLock.expiresAt': new Date(now.getTime() + leaseMs) } })
+      const result = await model.updateOne(
+        {
+          _id: lock.gameTeam._id,
+          'gameProcessLock.token': lock.token,
+          'gameProcessLock.expiresAt': { $gt: now },
+        },
+        { $set: { 'gameProcessLock.expiresAt': new Date(now.getTime() + leaseMs) } },
+        { timestamps: false },
+      )
       if (result.matchedCount !== 1) lost = true
     }
     if (lost) throw gameProgressConflict()

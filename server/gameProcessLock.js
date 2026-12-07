@@ -50,7 +50,8 @@ export const acquireGameProcessLock = async ({
           },
         },
       },
-      { returnDocument: 'after' },
+      // Служебная блокировка не меняет версию игровых данных (updatedAt).
+      { returnDocument: 'after', timestamps: false },
     )
 
     const gameTeam = await toLeanResult(query)
@@ -74,6 +75,7 @@ export const releaseGameProcessLock = async ({ GamesTeams, teamId, token }) => {
       'gameProcessLock.token': token,
     },
     { $unset: { gameProcessLock: 1 } },
+    { timestamps: false },
   )
 }
 

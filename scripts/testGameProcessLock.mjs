@@ -12,6 +12,7 @@ const wait = (milliseconds) =>
 class InMemoryGamesTeams {
   constructor() {
     this.lastFindOneAndUpdateOptions = null
+    this.lastUpdateOneOptions = null
     this.document = {
       _id: 'game-team-1',
       activeNum: 0,
@@ -38,7 +39,8 @@ class InMemoryGamesTeams {
     }
   }
 
-  async updateOne(filter) {
+  async updateOne(filter, _update, options) {
+    this.lastUpdateOneOptions = options
     if (
       filter._id === this.document._id &&
       filter['gameProcessLock.token'] === this.document.gameProcessLock?.token
@@ -60,6 +62,7 @@ const firstLock = await acquireGameProcessLock({
 assert.equal(firstLock.acquired, true)
 assert.deepEqual(GamesTeams.lastFindOneAndUpdateOptions, {
   returnDocument: 'after',
+  timestamps: false,
 })
 
 const blockedLock = await acquireGameProcessLock({
@@ -82,6 +85,7 @@ await releaseGameProcessLock({
   teamId: 'game-team-1',
   token: firstLock.token,
 })
+assert.deepEqual(GamesTeams.lastUpdateOneOptions, { timestamps: false })
 
 const appendCode = async (code, processingDelay) => {
   const lock = await acquireGameProcessLock({

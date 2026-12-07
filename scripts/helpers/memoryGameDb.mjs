@@ -27,7 +27,7 @@ const query = (execute) => {
   return { lean: run, select() { return this }, then: (yes, no) => run().then(yes, no) }
 }
 
-export const memoryGameDb = (initial) => {
+export const memoryGameDb = (initial, { timestampModels = [] } = {}) => {
   const models = {}
   const db = { model: (name) => {
     if (models[name]) return models[name]
@@ -49,12 +49,15 @@ export const memoryGameDb = (initial) => {
           set(doc, key, [...(read(doc, key) || []), value])
         }
         for (const key of Object.keys(update.$unset || {})) set(doc, key, null, true)
+        if (timestampModels.includes(name) && options.timestamps !== false) {
+          doc.updatedAt = new Date(Math.max(Date.now(), Number(doc.updatedAt || 0) + 1))
+        }
         model.writes.push({ filter: copy(filter), update: copy(update) })
         return copy(options.returnDocument === 'after' ? doc : before)
       }),
       findByIdAndUpdate: (id, update, options) => model.findOneAndUpdate({ _id: id }, update, options),
-      updateOne: async (filter, update) => {
-        const result = await model.findOneAndUpdate(filter, update)
+      updateOne: async (filter, update, options) => {
+        const result = await model.findOneAndUpdate(filter, update, options)
         return { matchedCount: result ? 1 : 0, modifiedCount: result ? 1 : 0 }
       },
       updateMany: async () => ({ matchedCount: 0, modifiedCount: 0 }),

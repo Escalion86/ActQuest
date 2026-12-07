@@ -2,9 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { getGameCodesValidationErrors } from '../helpers/gameCodes.js'
+import { isTechnicalTask, normalizeGameTaskTypes } from '../helpers/classicGameRules.js'
 import { resolveParticipationMetricsTransition } from '../helpers/gameParticipation.js'
+import sanitize from '../helpers/sanitize.js'
+import stripUntitledTaskSpoilerSummary from '../helpers/stripUntitledTaskSpoilerSummary.js'
+import { normalizeTaskDistributionMode } from '../helpers/taskDistribution.js'
 import { hasCustomTaskTiming } from '../helpers/taskTiming.js'
 import { buildCompletedParticipationStats, buildParticipationSnapshot } from '../server/buildCompletedParticipationStats.js'
+import { withGameRegistrationLock } from '../server/registerGameTeam.js'
+import { getStartedGameTaskIds, movesStartedGameTask } from '../server/startedGameTasks.js'
+import withGameTeamsLocked from '../server/withGameTeamsLocked.js'
+import { memoryGameDb } from './helpers/memoryGameDb.mjs'
 
 // Выполняем настоящие обработчики; подменяем только авторизацию и инфраструктуру.
 const loadHandler = async (path, name, dependencies) => {
@@ -32,7 +40,7 @@ const historicalGame = () => ({
   },
 })
 
-const updateHarness = async (initialGame = historicalGame(), canManage = true) => {
+const updateHarness = async (initialGame = historicalGame(), canManage = true, dbOverride) => {
   const game = structuredClone(initialGame)
   Object.defineProperty(game, 'toObject', { value: () => structuredClone({ ...game }) })
   const calls = { snapshots: 0, rebuilds: 0, writes: 0, stats: 0, ratings: 0, history: [] }
@@ -57,16 +65,25 @@ const updateHarness = async (initialGame = historicalGame(), canManage = true) =
       const res = { status(code) { this.statusCode = code; return this }, json(data) { return { status: this.statusCode, data } } }
       return handler({ method: 'PUT', query: { id: game._id, location: game.location }, body: { data: request }, session: { user: { id: 'admin', role: 'admin', name: 'Администратор' } } }, res)
     },
-    dbConnectGlobal: async () => db,
+    dbConnectGlobal: async () => dbOverride ?? db,
     canManageGame: () => canManage,
     fetchGameHistoryState: async ({ game: value }) => ({ game: structuredClone({ ...value }), gameTeams: [] }),
     protectStoryScenarioUpdate: ({ updateData }) => updateData,
     isIndividualGameStart: () => false,
     resolveParticipationMetricsTransition,
     getGameCodesValidationErrors,
+    getStartedGameTaskIds,
     hasCustomTaskTiming,
+    isTechnicalTask,
+    movesStartedGameTask,
+    normalizeGameTaskTypes,
+    normalizeTaskDistributionMode,
+    sanitize,
+    stripUntitledTaskSpoilerSummary,
     validateClassicVariants: () => [],
     hasClassicVariants: () => false,
+    withGameRegistrationLock,
+    withGameTeamsLocked,
     buildGameResultSnapshots: async () => {
       calls.snapshots += 1
       return { teams: [{ _id: 'new-team' }], gameTeams: [], teamsUsers: [{ userId: 'new-user' }] }
@@ -88,6 +105,48 @@ const updateHarness = async (initialGame = historicalGame(), canManage = true) =
   const PUT = await loadHandler('../app/api/[location]/games/[id]/route.js', 'PUT', dependencies)
   return { game, calls, update: (data) => PUT(data, {}) }
 }
+
+test('служебные блокировки не мешают сохранить игру и задания до и после старта', async () => {
+  for (const status of ['active', 'started']) {
+    const initial = {
+      _id: '6a933422a42d54e00305aa56',
+      location: 'ekb',
+      type: 'classic',
+      status,
+      name: 'Игра',
+      updatedAt: new Date('2026-12-01T10:00:00Z'),
+      tasks: [{ _id: '6a933422a42d54e00305aa57', title: 'Задание', codes: ['КОД'] }],
+    }
+    const db = memoryGameDb({
+      Games: [initial],
+      GamesTeams: [{
+        _id: 'registration', gameId: initial._id,
+        startTime: status === 'started' ? [new Date('2026-12-01T10:00:00Z')] : [],
+      }],
+    }, { timestampModels: ['Games', 'GamesTeams'] })
+    const Games = db.model('Games')
+    const findById = Games.findById
+    Games.findById = async (id) => {
+      const doc = await findById(id)
+      Object.defineProperty(doc, 'toObject', { value: () => structuredClone({ ...doc }) })
+      return doc
+    }
+
+    const { update } = await updateHarness(initial, true, db)
+    const tasks = [{ ...initial.tasks[0], title: 'Уточнённое задание' }]
+    const response = await update({ name: 'Уточнённая игра', tasks })
+    assert.equal(response.status, 200, JSON.stringify(response.data))
+    const [saved] = Games.docs
+    assert.equal(saved.name, 'Уточнённая игра')
+    assert.equal(saved.tasks[0].title, 'Уточнённое задание')
+    assert.equal(saved.status, status)
+    assert.ok(saved.updatedAt > initial.updatedAt)
+    assert.deepEqual(saved.updatedAt, response.data.data.updatedAt)
+    assert.equal(saved.registrationLock, undefined)
+    assert.equal(saved.gameProcessLock, undefined)
+    assert.equal(db.model('GamesTeams').docs[0].gameProcessLock, undefined)
+  }
+})
 
 for (const requestedStatus of ['finished', 'reopen']) {
   test(`восстановление canceled через ${requestedStatus} сохраняет исторические результаты и участников`, async () => {
