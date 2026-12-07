@@ -13,7 +13,7 @@ import {
 
 import requestApiJson from '@helpers/requestApiJson'
 import { getControlTaskTitle } from '@helpers/gameControlProgress'
-import { resolveRequiredMainCodesCount } from '@helpers/classicGameRules'
+import { isTechnicalTask, resolveRequiredMainCodesCount } from '@helpers/classicGameRules'
 import getTelegramUserHref from '@helpers/getTelegramUserHref'
 import Modal from '@components/Modal'
 import FullscreenImageViewer from '@components/FullscreenImageViewer'
@@ -294,20 +294,13 @@ const buildCodePhotoLookup = (task) => {
   return lookup
 }
 
-const getMainCodesProgress = (team, tasks) => {
-  const activeTaskIndex = Number.isInteger(team?.activeTaskIndex)
-    ? team.activeTaskIndex
-    : -1
-  if (activeTaskIndex < 0 || !Array.isArray(tasks)) {
-    return {
-      remainingCodes: [],
-      remainingCount: 0,
-      foundCount: 0,
-      requiredCount: 0,
-    }
-  }
+const getActiveControlTask = (team, tasks) => {
+  if (team?.isChoosingVariant) return null
+  return team?.selectedTaskPreview ?? tasks?.[team?.activeTaskIndex] ?? null
+}
 
-  const activeTask = tasks[activeTaskIndex]
+const getMainCodesProgress = (team, tasks) => {
+  const activeTask = getActiveControlTask(team, tasks)
   const allMainCodes = normalizeCodeEntries(activeTask?.codes).map(
     (entry) => entry.code,
   )
@@ -348,14 +341,7 @@ const getRemainingCodeEntries = ({
   taskFieldName,
   foundEntries,
 }) => {
-  const activeTaskIndex = Number.isInteger(team?.activeTaskIndex)
-    ? team.activeTaskIndex
-    : -1
-  if (activeTaskIndex < 0 || !Array.isArray(tasks)) {
-    return []
-  }
-
-  const activeTask = tasks[activeTaskIndex]
+  const activeTask = getActiveControlTask(team, tasks)
   const allEntries = normalizeCodeEntries(activeTask?.[taskFieldName])
   if (allEntries.length === 0) {
     return []
@@ -1054,14 +1040,7 @@ export default function GameControlPageClient({ session: _session }) {
     const selectedTeam = teamsList.find(
       (item) => String(item?.teamId) === selectedTeamForTaskPreviewId,
     )
-    const allTasks = Array.isArray(data?.tasks) ? data.tasks : []
-    const activeTaskIndex = Number.isInteger(selectedTeam?.activeTaskIndex)
-      ? selectedTeam.activeTaskIndex
-      : -1
-    const currentTask = selectedTeam?.isChoosingVariant ? null : selectedTeam?.selectedTaskPreview || (
-      activeTaskIndex >= 0 && activeTaskIndex < allTasks.length
-        ? allTasks[activeTaskIndex]
-        : null)
+    const currentTask = getActiveControlTask(selectedTeam, data?.tasks)
     return {
       id: String(data?.gameId || ''),
       name: selectedTeam?.teamName
@@ -1758,12 +1737,8 @@ export default function GameControlPageClient({ session: _session }) {
           ) : (
             <div className="space-y-3">
               {teams.map((team, index) => {
-                const activeTask =
-                  Array.isArray(data?.tasks) &&
-                  Number.isInteger(team?.activeTaskIndex) &&
-                  team.activeTaskIndex >= 0
-                    ? data.tasks[team.activeTaskIndex]
-                    : null
+                const activeTask = getActiveControlTask(team, data?.tasks)
+                const isTechnical = isTechnicalTask(activeTask)
                 const codePhotoLookup = buildCodePhotoLookup(activeTask)
                 const getPhotoByCode = (codeKey) =>
                   (codePhotoLookup instanceof Map
@@ -1939,18 +1914,26 @@ export default function GameControlPageClient({ session: _session }) {
                         )}
                       </div>
                       <div>
-                        <span className="text-slate-600 dark:text-slate-500">
-                          Основные коды:{' '}
-                        </span>
-                        <span className="font-medium text-green-400">
-                          {team.findedCodesCount}
-                        </span>
-                        {mainCodesProgress.remainingCount > 0 ? (
-                          <span className="font-medium text-slate-600 dark:text-slate-400">
-                            {' / '}
-                            {mainCodesProgress.remainingCount}
+                        {isTechnical ? (
+                          <span className="text-slate-600 dark:text-slate-400">
+                            {activeTask.isBonusTask ? 'Бонусное · завершение кнопкой' : 'Техническое задание'}
                           </span>
-                        ) : null}
+                        ) : (
+                          <>
+                            <span className="text-slate-600 dark:text-slate-500">
+                              Основные коды:{' '}
+                            </span>
+                            <span className="font-medium text-green-400">
+                              {team.findedCodesCount}
+                            </span>
+                            {mainCodesProgress.remainingCount > 0 ? (
+                              <span className="font-medium text-slate-600 dark:text-slate-400">
+                                {' / '}
+                                {mainCodesProgress.remainingCount}
+                              </span>
+                            ) : null}
+                          </>
+                        )}
                         {team.wrongCodesCount > 0 && (
                           <button
                             type="button"
@@ -1968,7 +1951,7 @@ export default function GameControlPageClient({ session: _session }) {
                             ({team.wrongCodesCount} неверн.)
                           </button>
                         )}
-                        {isDetailedView && foundMainEntries.length > 0 ? (
+                        {!isTechnical && isDetailedView && foundMainEntries.length > 0 ? (
                           <div className="mt-1">
                             {renderCodesBadges(foundMainEntries, 'default', {
                               getPhotoByCode,

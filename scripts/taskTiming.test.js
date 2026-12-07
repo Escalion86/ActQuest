@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask, getTaskTimingErrors, getRequiredCluesCountForTask, getTaskClueCountError } from '../helpers/taskTiming.js'
 import { getGameValidationErrors } from '../helpers/isGameHaveErrors.js'
 import { getGameCodesValidationErrors } from '../helpers/gameCodes.js'
+import { isTechnicalTask } from '../helpers/classicGameRules.js'
 import { stripHtmlToPlainText } from '../components/modals/game-edit/sharedHelpers.js'
 import normalizeGameForCabinet from '../helpers/normalizeGameForCabinet.js'
 import { resolveClassicGame } from '../helpers/classicVariants.js'
@@ -108,7 +109,7 @@ test('клиентский редактор разрешает сохранит�
   const validator = source.match(/^const validateTaskEditorRequirements =[\s\S]*?^}/m)?.[0]
   assert.ok(validator)
   const bindings = {
-    getGameCodesValidationErrors,
+    getGameCodesValidationErrors, isTechnicalTask,
     getTaskDescriptionText: (task) => task.task || '', hasMeaningfulRichMarkup: () => false,
     getClueText: (clue) => clue.clue || '', sanitizeStringArray: (codes) => codes,
     getEmptyCodePositions: () => [], getRequiredMainCodesValidationError: () => null,
@@ -116,6 +117,9 @@ test('клиентский редактор разрешает сохранит�
   }
   const validate = new Function(...Object.keys(bindings), validator + ';return validateTaskEditorRequirements')(...Object.values(bindings))
   assert.deepEqual(validate(validGame()), [])
+  const technical = validGame()
+  Object.assign(technical.tasks[0], { type: 'technical', codes: [] })
+  assert.deepEqual(validate(technical), [])
   assert.ok(validate({ ...validGame(), type: 'photo' }).some((issue) => /подсказку/.test(issue.message)))
   const photo = { ...validGame(), type: 'photo' }
   photo.tasks[0].allowIncompleteClues = true

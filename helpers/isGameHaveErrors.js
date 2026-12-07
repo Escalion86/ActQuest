@@ -7,7 +7,7 @@ import {
   getTimedCluesCount,
   normalizeClueEarlyAccessFrom,
 } from './clueEarlyAccess.js'
-import { getRequiredMainCodesValidationError } from './classicGameRules.js'
+import { getRequiredMainCodesValidationError, isTechnicalTask } from './classicGameRules.js'
 import { getGameCodesValidationErrors } from './gameCodes.js'
 import stripUntitledTaskSpoilerSummary from './stripUntitledTaskSpoilerSummary.js'
 import { getTaskClueCountError } from './taskTiming.js'
@@ -909,7 +909,7 @@ export const getGameValidationErrors = (game, gameTeams = []) => {
       errors.push(`${taskLabel}: не заполнено описание задания.`)
     }
 
-    if (safeGame.type !== 'photo') {
+    if (safeGame.type !== 'photo' && !isTechnicalTask(task)) {
       const rawTaskCodes = Array.isArray(task?.codes) ? task.codes : []
       const taskCodes = rawTaskCodes.filter(
         (code) => typeof code === 'string' && code.trim() !== '',

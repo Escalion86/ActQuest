@@ -4,6 +4,7 @@ import { loadServerUnit } from './helpers/loadServerUnit.mjs'
 import { memoryGameDb } from './helpers/memoryGameDb.mjs'
 import * as locks from '../server/gameProcessLock.js'
 import withGameTeamsLocked from '../server/withGameTeamsLocked.js'
+import { getStartedGameTaskIds, movesStartedGameTask } from '../server/startedGameTasks.js'
 import * as distribution from '../helpers/taskDistribution.js'
 import * as rules from '../helpers/classicGameRules.js'
 import { getTaskTimeAdjustmentSeconds } from '../helpers/taskTimeAdjustments.js'
@@ -56,6 +57,24 @@ const { gameStart } = loadServerUnit('server/gameStart.js', {
 const { gameStop } = loadServerUnit('telegram/commands/gameStop.js', {
   ...shared, buildGameResultSnapshots,
 }, ['gameStop'])
+
+test('при случайном маршруте защищены позиции начатых и пройденных заданий', () => {
+  const tasks = ['a', 'b', 'c', 'd', 'e'].map((_id) => ({ _id }))
+  const [first, completed, third, current, last] = tasks
+  const startedAt = new Date('2026-10-24T12:00:00Z')
+  const teams = [
+    { taskSequence: [3, 0, 1, 2, 4], activeNum: 0, startTime: [null, null, null, startedAt] },
+    { taskSequence: [1, 4, 3, 2, 0], activeNum: 1, endTime: [null, startedAt] },
+    { taskSequence: [4, 3, 2, 1, 0], activeNum: 0, startTime: [] },
+  ]
+
+  assert.deepEqual(getStartedGameTaskIds(tasks, teams), ['b', 'd'])
+  assert.equal(movesStartedGameTask(tasks, [first, { ...completed, title: 'Уточнение' }, third, current, last], teams), false)
+  assert.equal(movesStartedGameTask(tasks, [third, completed, first, current, last], teams), false)
+  assert.equal(movesStartedGameTask(tasks, [first, completed, current, third, last], teams), true)
+  assert.equal(movesStartedGameTask(tasks, [completed, third, current, last], teams), true)
+  assert.equal(movesStartedGameTask(tasks, [...tasks, completed], teams), true)
+})
 
 test('СТОП на перерыве сохраняет фактическое время выполненного задания при любом маршруте', async () => {
   for (const sequence of [[0, 1], [1, 0]]) {

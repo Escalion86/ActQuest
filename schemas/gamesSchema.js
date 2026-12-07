@@ -652,6 +652,7 @@ const gamesSchema = {
   tasks: {
     type: [
       {
+        type: { type: String, enum: ['technical'] },
         variantConfig: { type: Schema.Types.Mixed, default: null },
         taskDuration: { type: Number, default: null },
         clueIntervals: { type: [Number], default: null },

@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types'
 import { validateClassicVariants } from '@helpers/classicVariants'
+import { getClassicItemRouteWarnings } from '@helpers/classicItemRouteWarnings'
 import { normalizeClassicItemQuantities } from '@helpers/classicVariantEditor'
 import ClassicItemsEditor from './ClassicItemsEditor'
 import ClassicTriggersEditor from './ClassicTriggersEditor'
@@ -7,6 +8,7 @@ import ClassicTriggersEditor from './ClassicTriggersEditor'
 export default function ClassicItemsSection({ game, onChange, disabled }) {
   if (game.type !== 'classic') return null
   const errors = validateClassicVariants(game)
+  const warnings = getClassicItemRouteWarnings(game)
   const updateItems = (items) => {
     if (disabled) return
     onChange((previous) => ({ ...previous, classicItems: items, tasks: normalizeClassicItemQuantities(previous.tasks, items) }))
@@ -18,6 +20,14 @@ export default function ClassicItemsSection({ game, onChange, disabled }) {
     </details>
     <ClassicTriggersEditor game={game} onChange={onChange} disabled={disabled} />
     {errors.length > 0 && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"><p className="font-semibold">Проверьте настройки игровых механик</p><ul className="mt-2 list-disc space-y-1 pl-5">{errors.map((error) => <li key={error}>{error}</li>)}</ul></div>}
+    {warnings.length > 0 && (
+      <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+        <p className="font-semibold">Предупреждения о порядке выдачи предметов</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      </div>
+    )}
   </div>
 }
 ClassicItemsSection.propTypes = { game: PropTypes.object.isRequired, onChange: PropTypes.func.isRequired, disabled: PropTypes.bool }

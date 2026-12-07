@@ -90,7 +90,9 @@ export default function GameControlTasksOverview({ tasks, onSelectTeam }) {
                           {key === 'active' && !team.isChoosingVariant ? (
                             <p>
                               {team.remainingSeconds !== null ? `Осталось ${formatRemaining(team.remainingSeconds)} · ` : ''}
-                              Коды: {team.foundCodesCount}{team.requiredCodesCount !== null ? ` / ${team.requiredCodesCount}` : ''}
+                              {team.taskType === 'technical'
+                                ? (team.isBonusTask ? 'Бонусное · завершение кнопкой' : 'Техническое задание')
+                                : `Коды: ${team.foundCodesCount}${team.requiredCodesCount !== null ? ` / ${team.requiredCodesCount}` : ''}`}
                             </p>
                           ) : null}
                           {team.failureReason ? <p>{team.failureReason}</p> : null}
@@ -123,6 +125,8 @@ GameControlTasksOverview.propTypes = {
     teams: PropTypes.arrayOf(PropTypes.shape({
       teamId: PropTypes.string.isRequired,
       teamName: PropTypes.string.isRequired,
+      taskType: PropTypes.string,
+      isBonusTask: PropTypes.bool,
       state: PropTypes.oneOf(groups.map(({ key }) => key)).isRequired,
       failureReason: PropTypes.string,
       remainingSeconds: PropTypes.number,

@@ -19,12 +19,51 @@ export const normalizeClassicCode = (value) =>
     ? String(value).trim().toLowerCase()
     : ''
 
+export const isTechnicalTask = (task) => task?.type === 'technical'
+
+const normalizeTaskType = (task, supportsTechnicalTasks) => {
+  if (supportsTechnicalTasks && isTechnicalTask(task)) {
+    const { itemRewards } = task
+    return {
+      ...task,
+      codes: [],
+      codePhotos: [],
+      numCodesToCompliteTask: null,
+      ...(Array.isArray(itemRewards?.codes) ? {
+        itemRewards: {
+          ...itemRewards,
+          codes: itemRewards.codes.filter((reward) => reward?.category !== 'main'),
+        },
+      } : {}),
+    }
+  }
+  if (!task || !Object.hasOwn(task, 'type')) return task
+  const { type: _type, ...content } = task
+  return content
+}
+
+export const normalizeGameTaskTypes = (tasks, gameType) => {
+  const supportsTechnicalTasks = !gameType || gameType === 'classic'
+  return tasks.map((task) => {
+    const content = normalizeTaskType(task, supportsTechnicalTasks)
+    if (!Array.isArray(task?.variants) || !task.variants.length) return content
+    return {
+      ...content,
+      variants: task.variants.map((variant) => {
+        const variantContent = normalizeTaskType(variant?.content, supportsTechnicalTasks)
+        return variantContent === variant?.content ? variant : { ...variant, content: variantContent }
+      }),
+    }
+  })
+}
+
 export const getConfiguredMainCodes = (task) =>
-  (Array.isArray(task?.codes) ? task.codes : [])
+  (!isTechnicalTask(task) && Array.isArray(task?.codes) ? task.codes : [])
     .map(normalizeClassicCode)
     .filter(Boolean)
 
 export const resolveRequiredMainCodesCount = (task) => {
+  if (isTechnicalTask(task)) return 0
   const codesCount = getConfiguredMainCodes(task).length
   const rawValue = task?.numCodesToCompliteTask
 
@@ -45,6 +84,7 @@ export const resolveRequiredMainCodesCount = (task) => {
 }
 
 export const getRequiredMainCodesValidationError = (task) => {
+  if (isTechnicalTask(task)) return null
   const codesCount = getConfiguredMainCodes(task).length
   const rawValue = task?.numCodesToCompliteTask
 

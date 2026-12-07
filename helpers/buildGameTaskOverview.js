@@ -40,6 +40,8 @@ export default function buildGameTaskOverview({ tasks = [], teams = [], taskDura
       item.teams.push({
         teamId: team.teamId,
         teamName: team.teamName,
+        taskType: stats?.taskType,
+        isBonusTask: stats?.isBonusTask,
         state,
         failureReason,
         remainingSeconds,

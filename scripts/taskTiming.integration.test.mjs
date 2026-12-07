@@ -123,6 +123,107 @@ test('без подсказок капитан может слить задан�
   assert.equal(control.data.teams[0].teamProgressStats.tasks[0].completedSeconds, 3600)
 })
 
+test('техническое задание принимает бонус и штраф, а завершает его капитан', async () => {
+  const f = fixture({ sequence: [1, 0] })
+  Object.assign(f.db.model('Games').docs[0].tasks[1], {
+    type: 'technical',
+    bonusCodes: [{ code: 'bonus', bonus: 90 }],
+    penaltyCodes: [{ code: 'penalty', penalty: 60 }],
+  })
+  f.db.model('TeamsUsers').docs.push({ teamId: 'team', userId: 'participant', role: 'participant' })
+
+  const complete = { action: 'completeTask', taskIndex: 1 }
+  const initial = await f.request()
+  assert.equal(initial.data.taskDisplayMeta.type, 'technical')
+  assert.equal(initial.data.taskDisplayMeta.taskIndex, 1)
+  assert.equal(initial.data.taskDisplayMeta.mainCodesCount, 0)
+  assert.equal(initial.data.captainActions.canTeamCompleteTask, true)
+  assert.doesNotMatch(initial.data.taskHtml, /Количество кодов на локации/)
+  const denied = await f.request({ ...complete, userId: 'participant' })
+  assert.equal(denied.data.captainActions.canTeamCompleteTask, false)
+  assert.equal(denied.data.result.statusCode, 403)
+  assert.equal((await f.request({ ...complete, taskIndex: 0 })).data.result.statusCode, 409)
+
+  const enteredMain = await f.request({ message: 'done1' })
+  assert.match(enteredMain.data.result.message, /не верен/)
+  assert.equal((await f.request({ message: 'bonus' })).data.taskState, 'active')
+  assert.equal((await f.request({ message: 'penalty' })).data.taskState, 'active')
+  assert.equal(f.team().endTime?.[1] ?? null, null)
+
+  const result = await f.request(complete)
+  assert.equal(result.data.taskState, 'break')
+  assert.equal(result.data.captainActions.canTeamCompleteTask, false)
+  assert.equal(f.team().activeNum, 0)
+  assert.ok(f.team().endTime[1] instanceof Date)
+  assert.deepEqual(f.team().findedBonusCodes[1], ['bonus'])
+  assert.deepEqual(f.team().findedPenaltyCodes[1], ['penalty'])
+  assert.deepEqual(f.team().taskFailures ?? [], [])
+  const completedAt = f.team().endTime[1].getTime()
+  assert.equal((await f.request(complete)).data.result.statusCode, 409)
+  assert.equal(f.team().endTime[1].getTime(), completedAt)
+})
+
+test('бонусное задание завершается основным кодом или капитаном в зависимости от настройки', async () => {
+  const f = fixture()
+  const game = f.db.model('Games').docs[0]
+  game.breakDuration = 0
+  game.tasks[0].isBonusTask = true
+  Object.assign(game.tasks[1], {
+    isBonusTask: true,
+    type: 'technical',
+    codes: [],
+    bonusCodes: [{ code: 'bonus', bonus: 90 }],
+    penaltyCodes: [{ code: 'penalty', penalty: 60 }],
+  })
+
+  const initial = await f.request()
+  assert.equal(initial.data.taskDisplayMeta.isBonusTask, true)
+  assert.equal(initial.data.taskDisplayMeta.requiredCodesCount, 1)
+  assert.equal(initial.data.captainActions.canTeamCompleteTask, false)
+  const denied = await f.request({ action: 'completeTask', taskIndex: 0 })
+  assert.equal(denied.data.result.statusCode, 409)
+  assert.equal(f.team().endTime?.[0] ?? null, null)
+
+  await f.request({ message: 'done0' })
+  const next = await f.request()
+  assert.equal(next.data.taskDisplayMeta.taskIndex, 1)
+  assert.equal(next.data.taskDisplayMeta.isBonusTask, true)
+  assert.equal(next.data.taskDisplayMeta.requiredCodesCount, 0)
+  assert.equal(next.data.captainActions.canTeamCompleteTask, true)
+  assert.equal((await f.request({ message: 'bonus' })).data.taskState, 'active')
+  assert.equal((await f.request({ message: 'penalty' })).data.taskState, 'active')
+
+  const final = await f.request({ action: 'completeTask', taskIndex: 1 })
+  assert.equal(final.data.taskState, 'completed')
+  assert.ok(f.team().endTime[1] instanceof Date)
+  assert.deepEqual(f.team().findedBonusCodes[1], ['bonus'])
+  assert.deepEqual(f.team().findedPenaltyCodes[1], ['penalty'])
+
+  const control = await f.control()
+  assert.equal(control.data.taskOverview[1].counts.completed, 1)
+  const { teamProgressStats } = control.data.teams[0]
+  assert.ok(teamProgressStats.totalTasksTimeSeconds > 0)
+  assert.equal(teamProgressStats.totalFinalSeconds, -30)
+})
+
+test('повторное завершение не закрывает следующее техническое задание без перерыва', async () => {
+  const f = fixture()
+  const game = f.db.model('Games').docs[0]
+  game.breakDuration = 0
+  for (const task of game.tasks) task.type = 'technical'
+
+  const firstAction = { action: 'completeTask', taskIndex: 0 }
+  const requests = await Promise.all([f.request(firstAction), f.request(firstAction)])
+  assert.equal(requests.filter(({ data }) => data.result.statusCode === 409).length, 1)
+  assert.equal(f.team().activeNum, 1)
+  assert.deepEqual(f.team().startTime[1], f.team().endTime[0])
+  assert.equal(f.team().endTime[1], null)
+
+  const finalTask = await f.request({ action: 'completeTask', taskIndex: 1 })
+  assert.equal(finalTask.data.taskState, 'completed')
+  assert.equal(f.team().activeNum, 2)
+})
+
 test('телепорт и досрочная подсказка используют одно неравномерное расписание', async () => {
   const f = fixture({ elapsed: 1200, items: true })
   const rewound = await f.request({ action: 'useItem', itemId: 'clock', stageId: 'stage-first', requestId: 'timing-teleport-1' })
@@ -168,6 +269,39 @@ test('Mongoose и копирование заданий сохраняют ин�
   assert.equal(old.tasks[0].taskDuration, null)
   assert.equal(old.tasks[0].clueIntervals, null)
   assert.equal(old.tasks[0].allowIncompleteClues, false)
+})
+
+test('запись сохраняет способы завершения бонусного задания и его варианта, копирование сохраняет ручное завершение', () => {
+  const { load } = fixture()
+  const mongoose = load('mongoose')
+  const schema = new mongoose.Schema(load('@schemas/gamesSchema').default)
+  const Model = mongoose.models.TaskTimingCasting || mongoose.model('TaskTimingCasting', schema)
+  const { normalizeGameTaskTypes } = load('@helpers/classicGameRules')
+  const { buildCopiedTasks } = load('@server/copyGameTasks')
+  const task = {
+    isBonusTask: true,
+    type: 'technical',
+    codes: ['old-code'],
+    bonusCodes: [{ code: 'bonus', bonus: 90 }],
+    penaltyCodes: [{ code: 'penalty', penalty: 60 }],
+  }
+  const tasks = normalizeGameTaskTypes([task, {
+    ...task,
+    variantConfig: { enabled: true },
+    variants: [{ id: 'alternate', content: { codes: ['alternate-code'] } }],
+  }], 'classic')
+  const saved = new Model({ tasks }).toObject()
+  const [copied] = buildCopiedTasks(Model, [saved.tasks[0]])
+
+  for (const result of [...saved.tasks, copied]) {
+    assert.equal(result.isBonusTask, true)
+    assert.equal(result.type, 'technical')
+    assert.deepEqual(result.codes, [])
+    assert.equal(result.bonusCodes[0].code, 'bonus')
+    assert.equal(result.penaltyCodes[0].code, 'penalty')
+  }
+  assert.deepEqual(saved.tasks[1].variants[0].content.codes, ['alternate-code'])
+  assert.equal(saved.tasks[1].variants[0].content.type, undefined)
 })
 
 test('запуск блокируется из-за нехватки подсказок или дублирования кода на всю игру', async () => {

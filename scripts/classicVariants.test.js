@@ -103,6 +103,46 @@ test('выбор расходует только выбранную цену и 
   assert.equal(play(game, selected, 26, { action: 'selectVariant', stageId: 'two', variantId: 'b' }).gameTeam.classicProgress.inventory[0].quantity, 1)
   assert.equal(play(game, selected, 26, { action: 'selectVariant', stageId: 'two', variantId: 'c' }).result.statusCode, 409)
 })
+test('выбранный вариант бонусного задания завершается капитаном и выдаёт награду за выполнение', () => {
+  const game = makeGame()
+  game.classicItems[0].effect = { type: 'lockpick' }
+  game.tasks[1].isBonusTask = true
+  Object.assign(game.tasks[1].variants[0].content, {
+    type: 'technical',
+    bonusCodes: [{ code: 'service-bonus', bonus: 60 }],
+    penaltyCodes: [{ code: 'service-penalty', penalty: 90 }],
+    itemRewards: { completed: [{ itemId: 'coin', quantity: 1 }] },
+  })
+  const complete = { action: 'completeTask', stageId: 'two', taskIndex: 1 }
+  const choosing = play(game, prepared(game), 15).gameTeam
+  assert.equal(play(game, choosing, 15, complete).result.statusCode, 409)
+  let team = play(game, choosing, 16, { action: 'selectVariant', stageId: 'two', variantId: 'b' }).gameTeam
+  assert.equal(resolveClassicGame(game, team).tasks[1].isBonusTask, true)
+
+  const unavailable = play(game, team, 17, { action: 'useItem', stageId: 'two', itemId: 'coin', requestId: 'technical-lockpick' })
+  assert.equal(unavailable.result.statusCode, 409)
+  assert.equal(unavailable.gameTeam.endTime[1], null)
+  assert.equal(unavailable.gameTeam.classicProgress.inventory[0].quantity, 1)
+
+  team = play(game, team, 18, { message: 'service-bonus' }).gameTeam
+  team = play(game, team, 19, { message: 'service-penalty' }).gameTeam
+  team = play(game, team, 20, { message: 'b-code' }).gameTeam
+  assert.deepEqual(team.findedBonusCodes[1], ['service-bonus'])
+  assert.deepEqual(team.findedPenaltyCodes[1], ['service-penalty'])
+  assert.deepEqual(team.findedCodes[1], [])
+  assert.equal(team.endTime[1], null)
+  assert.equal(play(game, team, 20, { ...complete, isCaptain: false }).result.statusCode, 403)
+  assert.equal(play(game, team, 20, { ...complete, taskIndex: 0 }).result.statusCode, 409)
+
+  const finished = play(game, team, 21, complete)
+  assert.equal(finished.result.statusCode, 200)
+  assert.equal(finished.gameTeam.endTime[1].getTime(), at(21).getTime())
+  assert.equal(finished.gameTeam.activeNum, 1)
+  assert.equal(finished.gameTeam.classicProgress.stages[1].outcome, 'completed')
+  assert.equal(finished.gameTeam.classicProgress.inventory[0].quantity, 2)
+  assert.equal(play(game, finished.gameTeam, 31, complete).result.statusCode, 409)
+})
+
 test('таймаут без выбора не назначает запасной вариант и не расходует предметы', () => {
   const game = makeGame()
   const result = play(game, prepared(game), 72, { action: 'selectVariant', stageId: 'two', variantId: 'b' })

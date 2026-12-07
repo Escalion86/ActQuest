@@ -30,6 +30,7 @@ import { normalizeClueEarlyAccessFrom } from '@helpers/clueEarlyAccess'
 import {
   canMutateClassicGameProgress,
   getClassicTaskMutationBlockReason,
+  isTechnicalTask,
   resolveForceClueCost,
   resolveRequiredMainCodesCount,
 } from '@helpers/classicGameRules'
@@ -138,13 +139,17 @@ const buildAcceptedCodeItems = (codeDefinitions, acceptedCodes) => {
   })
 }
 
+const isTechnicalClassicTask = (game, task) =>
+  game?.type === 'classic' && isTechnicalTask(task)
+
 const buildTaskDisplayMeta = (task, gameTeam, taskIndex, game) => {
-  const mainCodesCount = Array.isArray(task?.codes) ? task.codes.length : 0
+  const isTechnical = isTechnicalClassicTask(game, task)
+  const mainCodesCount = !isTechnical && Array.isArray(task?.codes) ? task.codes.length : 0
   const safeTaskIndex = Number.isFinite(Number(taskIndex))
     ? Math.max(Math.floor(Number(taskIndex)), 0)
     : 0
   const acceptedMainCodes = normalizeAcceptedCodes(
-    Array.isArray(gameTeam?.findedCodes)
+    !isTechnical && Array.isArray(gameTeam?.findedCodes)
       ? gameTeam.findedCodes[safeTaskIndex]
       : [],
   )
@@ -166,11 +171,12 @@ const buildTaskDisplayMeta = (task, gameTeam, taskIndex, game) => {
     Array.isArray(task?.penaltyCodes) ? task.penaltyCodes : [],
     acceptedPenaltyCodes,
   )
-  const virtualCodesCount = getVirtualMainCodesCount(gameTeam, task, safeTaskIndex)
+  const virtualCodesCount = isTechnical ? 0 : getVirtualMainCodesCount(gameTeam, task, safeTaskIndex)
 
   return {
     taskTheme: normalizeTaskTheme(game?.taskTheme),
     taskIndex: safeTaskIndex,
+    ...(isTechnical ? { type: 'technical' } : {}),
     publicTitle:
       ['classic', 'photo'].includes(game?.type) &&
       game?.useCustomTaskPublicTitles === true
@@ -357,6 +363,7 @@ const buildCaptainActions = ({ game, isCaptain }) => ({
     game?.clueEarlyAccessMode === 'penalty' ? 'penalty' : 'time',
   nextClueNumber: null,
   canFailTask: false,
+  canTeamCompleteTask: false,
 })
 
 const getActiveTaskStep = (gameTeam) =>
@@ -369,6 +376,18 @@ const getNextTaskStep = (gameTeam) => getActiveTaskStep(gameTeam) + 1
 
 const getNextSourceTaskIndex = (game, gameTeam) =>
   getTaskIndexForStep(game, gameTeam, getNextTaskStep(gameTeam))
+
+const buildTaskStartUpdates = (gameTeam, tasksCount, taskIndex, startedAt) => {
+  const startTime = ensureArrayWithLength(gameTeam.startTime, tasksCount, null)
+    .map(cloneDateValue)
+  startTime[taskIndex] = startedAt
+
+  const forcedClues = ensureArrayWithLength(gameTeam.forcedClues, tasksCount, 0)
+    .map((value) => (Number.isFinite(value) ? value : 0))
+  forcedClues[taskIndex] = 0
+
+  return { startTime, forcedClues }
+}
 
 const buildCaptainActionsForState = ({ game, gameTeam, isCaptain }) => {
   const base = buildCaptainActions({ game, isCaptain })
@@ -466,6 +485,10 @@ const buildCaptainActionsForState = ({ game, gameTeam, isCaptain }) => {
     canFailTask:
       game?.allowCaptainFailTask !== false &&
       visibleCluesCount >= totalClues &&
+      canMutateActiveTask,
+    canTeamCompleteTask:
+      isTechnicalClassicTask(game, activeTask) &&
+      !activeTask.canceled &&
       canMutateActiveTask,
   }
 }
@@ -808,6 +831,79 @@ const forceClueForCaptain = async ({
   }
 }
 
+const completeTaskForCaptain = async ({
+  game,
+  gameTeam,
+  gamesTeamsModel,
+  isCaptain,
+  taskIndex,
+}) => {
+  const reject = (message, statusCode = 409) => ({
+    gameTeam,
+    result: { message, statusCode },
+  })
+
+  if (!isCaptain) return reject('Завершить задание может только капитан команды.', 403)
+  if (!Number.isInteger(taskIndex) || taskIndex < 0) {
+    return reject('Не указано задание. Обновите экран.', 400)
+  }
+
+  const activeTaskIndex = getActiveSourceTaskIndex(game, gameTeam)
+  if (activeTaskIndex !== taskIndex) {
+    return reject('Задание уже изменилось. Обновите экран.')
+  }
+
+  const task = game.tasks[activeTaskIndex]
+  if (!isTechnicalClassicTask(game, task) || task.canceled) {
+    return reject('У этого задания недоступно ручное завершение.')
+  }
+
+  const completedAt = new Date()
+  const blockReason = getClassicTaskMutationBlockReason({
+    game,
+    gameTeam,
+    task,
+    taskIndex: activeTaskIndex,
+    now: completedAt,
+  })
+  if (blockReason) {
+    const messages = {
+      not_started: 'Задание ещё не началось.',
+      completed: 'Задание уже выполнено.',
+      failed: 'Задание уже завершено как невыполненное.',
+      timeout: 'Время на задание уже вышло.',
+    }
+    return reject(messages[blockReason])
+  }
+
+  const tasksCount = game.tasks.length
+  const endTime = ensureArrayWithLength(gameTeam.endTime, tasksCount, null)
+  endTime[activeTaskIndex] = completedAt
+
+  const nextTaskIndex = getNextSourceTaskIndex(game, gameTeam)
+  const advance = nextTaskIndex === null || parseDurationSeconds(game.breakDuration, 0) <= 0
+  const updates = { endTime }
+  if (advance) {
+    updates.activeNum = getNextTaskStep(gameTeam)
+    if (nextTaskIndex !== null) {
+      Object.assign(updates, buildTaskStartUpdates(gameTeam, tasksCount, nextTaskIndex, completedAt))
+    }
+  }
+
+  const updatedGameTeam = await gamesTeamsModel
+    .findByIdAndUpdate(gameTeam._id, updates, { returnDocument: 'after' })
+    .lean()
+
+  return {
+    gameTeam: updatedGameTeam,
+    result: {
+      message: 'Задание выполнено.',
+      messages: ['Задание выполнено.'],
+      shouldResetMessages: advance,
+    },
+  }
+}
+
 const failTaskForCaptain = async ({
   game,
   gameTeam,
@@ -1090,24 +1186,9 @@ const computeTaskHtmlUnlocked = async ({
       extraUpdates = {},
     ) => {
       const nextStartedAt = ensureDateValue(startedAt) || new Date(nowMs)
-      const startTimeUpdates = ensureArrayWithLength(
-        teamState.startTime,
-        tasksCount,
-        null,
-      ).map(cloneDateValue)
-      startTimeUpdates[nextIndex] = nextStartedAt
-
-      const forcedCluesUpdates = ensureArrayWithLength(
-        teamState.forcedClues,
-        tasksCount,
-        0,
-      ).map((value) => (Number.isFinite(value) ? value : 0))
-      forcedCluesUpdates[nextIndex] = 0
-
       return updateActiveNum(nextStep, {
         ...extraUpdates,
-        startTime: startTimeUpdates,
-        forcedClues: forcedCluesUpdates,
+        ...buildTaskStartUpdates(teamState, tasksCount, nextIndex, nextStartedAt),
       })
     }
 
@@ -1529,6 +1610,7 @@ const getTeamGameTaskState = async ({
   action,
   testRunId,
   stageId,
+  taskIndex,
   variantId,
   itemId,
   requestId,
@@ -1673,7 +1755,7 @@ const getTeamGameTaskState = async ({
     const variantGame = hasClassicVariants(game) ? game : null
     if (variantGame) {
       const processed = await processClassicVariants({
-        game, gameTeam, gamesTeamsModel, action, message, stageId, variantId, itemId, requestId, penaltyKey,
+        game, gameTeam, gamesTeamsModel, action, message, stageId, taskIndex, variantId, itemId, requestId, penaltyKey,
         isCaptain, actorId: userId ? String(userId) : null,
         dynamicTimeCode: new Intl.DateTimeFormat('ru-RU', { timeZone: getLocationTimeZone(location), hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(':', ''),
       })
@@ -1690,7 +1772,9 @@ const getTeamGameTaskState = async ({
             ? forceClueForCaptain
             : action === 'failTask'
               ? failTaskForCaptain
-              : null
+              : action === 'completeTask'
+                ? completeTaskForCaptain
+                : null
 
       if (
         captainActionHandler &&
@@ -1698,6 +1782,7 @@ const getTeamGameTaskState = async ({
       ) {
         processResult = {
           message: 'Капитанские действия доступны только во время запущенной игры.',
+          ...(action === 'completeTask' ? { statusCode: 409 } : {}),
         }
       } else if (captainActionHandler) {
         const expectedActiveStep = getActiveTaskStep(gameTeam)
@@ -1713,6 +1798,7 @@ const getTeamGameTaskState = async ({
             message:
               'Другой ответ команды ещё обрабатывается. Подождите несколько секунд и повторите действие.',
             retryable: true,
+            ...(action === 'completeTask' ? { statusCode: 409 } : {}),
           }
         } else {
           try {
@@ -1731,6 +1817,7 @@ const getTeamGameTaskState = async ({
                 message:
                   'Задание уже изменилось. Обновите экран перед повторным действием.',
                 staleState: true,
+                ...(action === 'completeTask' ? { statusCode: 409 } : {}),
               }
             } else {
               const actionResult = await captainActionHandler({
@@ -1738,6 +1825,7 @@ const getTeamGameTaskState = async ({
                 gameTeam: actionGameTeam,
                 gamesTeamsModel: lock?.acquired ? guardGameProgressModel(gamesTeamsModel, lock) : gamesTeamsModel,
                 isCaptain,
+                taskIndex,
               })
               gameTeam = actionResult.gameTeam || actionGameTeam
               processResult = actionResult.result
@@ -1779,6 +1867,7 @@ const getTeamGameTaskState = async ({
       console.error('Game process execution error', processError)
       processResult = {
         message: 'Не удалось получить текущее состояние задания.',
+        ...(action === 'completeTask' ? { statusCode: processError?.statusCode || 500 } : {}),
       }
     }
 
@@ -1877,7 +1966,7 @@ const getTeamGameTaskState = async ({
           game,
           gameTeam: effectiveGameTeam || gameTeam,
           isCaptain,
-        }), ...(taskState === 'choosing_variant' ? { canForceClue: false, canSelectVariant: isCaptain, canFailTask: isCaptain && game.allowCaptainFailTask !== false } : {}) },
+        }), ...(taskState === 'choosing_variant' ? { canForceClue: false, canSelectVariant: isCaptain, canFailTask: isCaptain && game.allowCaptainFailTask !== false, canTeamCompleteTask: false } : {}) },
         postCompletionMessage:
           typeof postCompletionMessage === 'string'
             ? postCompletionMessage

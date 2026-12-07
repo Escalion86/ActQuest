@@ -1,5 +1,6 @@
 import dbConnectGlobal from '@utils/dbConnectGlobal'
 import { getGameValidationErrors } from '@helpers/isGameHaveErrors'
+import { getClassicItemRouteWarnings } from '@helpers/classicItemRouteWarnings'
 import fetchTeamsForCabinet from '@helpers/fetchTeamsForCabinet'
 import { runLocationLegacyHandler } from '@app/api/_lib/runLocationLegacyHandler'
 import { canManageGame } from '@server/gameHistory/gameManageAccess'
@@ -66,10 +67,12 @@ export async function GET(request, { params }) {
           location: String(location).trim().toLowerCase(),
         }) : []
         const names = new Map(teams.map((team) => [String(team.id || team._id), team.name]))
-        const errors = getGameValidationErrors(game, gameTeamsDocs.map((entry) => ({
+        const validationTeams = gameTeamsDocs.map((entry) => ({
           ...entry,
           name: names.get(String(entry.teamId)),
-        })))
+        }))
+        const errors = getGameValidationErrors(game, validationTeams)
+        const warnings = getClassicItemRouteWarnings(game, validationTeams)
         if (checkPlayersLimit) {
           teams.forEach((team) => {
             const membersCount = Number(team?.membersCount) || 0
@@ -86,6 +89,7 @@ export async function GET(request, { params }) {
           data: {
             hasErrors: errors.length > 0,
             errors,
+            warnings,
           },
         })
       } catch (error) {

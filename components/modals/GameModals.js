@@ -75,7 +75,9 @@ const GameModals = ({
   handleAddTask,
   handleReorderTask,
   isTaskReorderLocked,
-  startedGameLockedTaskCount,
+  isTaskRemovalLocked,
+  startedTaskIds,
+  isTaskCountLocked,
   handleRemoveTask,
   handleTaskFieldChange,
   handleTaskNumberChange,
@@ -302,7 +304,9 @@ const GameModals = ({
           handleAddTask={handleAddTask}
           handleReorderTask={handleReorderTask}
           isTaskReorderLocked={isTaskReorderLocked}
-          startedGameLockedTaskCount={startedGameLockedTaskCount}
+          isTaskRemovalLocked={isTaskRemovalLocked}
+          startedTaskIds={startedTaskIds}
+          isTaskCountLocked={isTaskCountLocked}
           handleRemoveTask={handleRemoveTask}
           handleTaskFieldChange={handleTaskFieldChange}
           handleTaskNumberChange={handleTaskNumberChange}
@@ -605,7 +609,9 @@ GameModals.propTypes = {
   handleAddTask: PropTypes.func.isRequired,
   handleReorderTask: PropTypes.func.isRequired,
   isTaskReorderLocked: PropTypes.func.isRequired,
-  startedGameLockedTaskCount: PropTypes.number,
+  isTaskRemovalLocked: PropTypes.func.isRequired,
+  startedTaskIds: PropTypes.arrayOf(PropTypes.string),
+  isTaskCountLocked: PropTypes.bool.isRequired,
   handleRemoveTask: PropTypes.func.isRequired,
   handleTaskFieldChange: PropTypes.func.isRequired,
   handleTaskNumberChange: PropTypes.func.isRequired,
@@ -828,7 +834,6 @@ GameModals.defaultProps = {
   canViewGameMap: false,
   handleOpenGameMap: undefined,
   isSelectedGameClosed: false,
-  startedGameLockedTaskCount: 0,
   isCloneSourceGamesLoading: false,
   createGameOrganizerId: '',
   setCreateGameOrganizerId: () => {},

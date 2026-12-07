@@ -1,4 +1,5 @@
 import { showClassicItemsAndVariants } from './classicEditorSettings.js'
+import { isTechnicalTask } from './classicGameRules.js'
 import { normalizeGameCodes } from './gameCodes.js'
 import { normalizeTaskTheme } from './taskThemes.js'
 import { ensureDateISOString } from './idAndDate.js'
@@ -498,6 +499,7 @@ const normalizeTasks = (tasks = []) => {
     return {
     id: ensureString(task?._id ?? task?.id, `task-${index}`),
     mongoId: task?._id ? ensureString(task._id) : null,
+    ...(isTechnicalTask(task) ? { type: 'technical' } : {}),
     publicTitle: ensureString(task?.publicTitle, ''),
     title: ensureString(task?.title, ''),
     task: ensureString(task?.task, ''),

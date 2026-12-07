@@ -11,6 +11,7 @@ import { getTaskIndexForStep } from '@helpers/taskDistribution'
 import {
   canMutateClassicGameProgress,
   getClassicTaskMutationBlockReason,
+  isTechnicalTask,
   normalizeClassicCode,
   resolveRequiredMainCodesCount,
 } from '@helpers/classicGameRules'
@@ -384,7 +385,8 @@ const webGameProcessUnlocked = async ({
     }
   }
 
-  const taskCodes = Array.isArray(currentTask.codes) ? currentTask.codes : []
+  const isTechnical = resolvedGame.type === 'classic' && isTechnicalTask(currentTask)
+  const taskCodes = !isTechnical && Array.isArray(currentTask.codes) ? currentTask.codes : []
   const penaltyCodes = Array.isArray(currentTask.penaltyCodes)
     ? currentTask.penaltyCodes
     : []
@@ -392,7 +394,7 @@ const webGameProcessUnlocked = async ({
     ? currentTask.bonusCodes
     : []
 
-  const findedCodesInTask = Array.isArray(findedCodes[activeTaskIndex])
+  const findedCodesInTask = !isTechnical && Array.isArray(findedCodes[activeTaskIndex])
     ? [...findedCodes[activeTaskIndex]]
     : []
   const wrongCodesInTask = Array.isArray(wrongCodes[activeTaskIndex])

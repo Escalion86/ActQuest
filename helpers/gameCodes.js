@@ -1,4 +1,4 @@
-import { normalizeClassicCode } from './classicGameRules.js'
+import { isTechnicalTask, normalizeClassicCode } from './classicGameRules.js'
 
 const codeFields = [
   ['bonusCodes', 'bonus'],
@@ -26,7 +26,7 @@ export const normalizeGameCodes = (value) => Object.fromEntries(
 )
 
 const getTaskCodes = (task) => [
-  ...(Array.isArray(task?.codes) ? task.codes : []),
+  ...(!isTechnicalTask(task) && Array.isArray(task?.codes) ? task.codes : []),
   ...codeFields.flatMap(([field]) =>
     Array.isArray(task?.[field]) ? task[field].map((item) => item?.code) : [],
   ),
@@ -44,7 +44,7 @@ const getTaskCodeLabels = (tasks, classicTriggers) => {
     for (const code of getTaskCodes(task)) {
       addLabel(normalizeClassicCode(code), label)
     }
-    if (!timeCodeLabel && normalizeClassicCode(task?.codes?.[0]) === '[time]') {
+    if (!timeCodeLabel && !isTechnicalTask(task) && normalizeClassicCode(task?.codes?.[0]) === '[time]') {
       timeCodeLabel = label
     }
   }

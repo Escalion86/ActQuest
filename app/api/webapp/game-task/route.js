@@ -49,7 +49,7 @@ export async function POST(request) {
   }
 
   const body = (await request.json().catch(() => ({}))) || {}
-  const { location, gameId, teamId, message, action, testRunId, stageId, variantId, itemId, requestId, penaltyKey } = body
+  const { location, gameId, teamId, message, action, testRunId, stageId, variantId, itemId, requestId, penaltyKey, taskIndex } = body
 
   const normalizedLocation = normalizeString(location)
   const normalizedGameId = normalizeString(gameId)
@@ -87,6 +87,7 @@ export async function POST(request) {
       action: normalizedAction,
       testRunId: normalizedTestRunId,
       stageId: normalizeString(stageId),
+      taskIndex: Number.isInteger(taskIndex) && taskIndex >= 0 ? taskIndex : null,
       variantId: normalizeString(variantId),
       itemId: normalizeString(itemId),
       requestId: normalizeString(requestId),
@@ -137,6 +138,7 @@ export async function POST(request) {
         stateResult?.data?.captainActions?.canFinishBreak ?? null,
       canForceClue: stateResult?.data?.captainActions?.canForceClue ?? null,
       canFailTask: stateResult?.data?.captainActions?.canFailTask ?? null,
+      canTeamCompleteTask: stateResult?.data?.captainActions?.canTeamCompleteTask ?? null,
     })
 
     if (stateResult.data?.result?.statusCode >= 400) {

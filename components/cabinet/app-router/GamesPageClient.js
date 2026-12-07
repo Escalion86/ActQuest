@@ -64,7 +64,11 @@ import {
   getDuplicateCodeKindsLabel,
   getTaskDuplicateCodeConflicts,
 } from '@helpers/getTaskDuplicateCodeConflicts'
-import { getRequiredMainCodesValidationError } from '@helpers/classicGameRules'
+import {
+  getRequiredMainCodesValidationError,
+  isTechnicalTask,
+  normalizeGameTaskTypes,
+} from '@helpers/classicGameRules'
 import { getGameCodesValidationErrors, normalizeGameCodes } from '@helpers/gameCodes'
 import {
   canManageCabinetGameFinances,
@@ -751,6 +755,7 @@ const buildUpdatePayload = (game) => {
       normalizedCoordinates.radius !== null
 
     const baseTask = {
+      type: task.type,
       publicTitle:
         typeof task.publicTitle === 'string' ? task.publicTitle.trim() : '',
       title: typeof task.title === 'string' ? task.title : '',
@@ -1159,7 +1164,7 @@ const buildUpdatePayload = (game) => {
     paymentMode: game.paymentMode === 'participant' ? 'participant' : 'team',
     prices,
     finances,
-    tasks: tasksWithAllowedAgents,
+    tasks: normalizeGameTaskTypes(tasksWithAllowedAgents, game.type),
     gameCodes: normalizeGameCodes(game.type === 'classic' ? game.gameCodes : undefined),
     classicItemsAndVariantsEnabled: showClassicItemsAndVariants(game),
     classicItems: game.classicItems || [],
@@ -1268,29 +1273,31 @@ const validateTaskEditorRequirements = (game) => {
       return
     }
 
-    const codes = sanitizeStringArray(task?.codes)
-    const emptyCodePositions = getEmptyCodePositions(task?.codes)
-    if (codes.length === 0) {
-      issues.push({
-        taskId,
-        message: `${taskLabel}: добавьте хотя бы один основной код.`,
-      })
-    }
+    if (!isTechnicalTask(task)) {
+      const codes = sanitizeStringArray(task?.codes)
+      const emptyCodePositions = getEmptyCodePositions(task?.codes)
+      if (codes.length === 0) {
+        issues.push({
+          taskId,
+          message: `${taskLabel}: добавьте хотя бы один основной код.`,
+        })
+      }
 
-    if (emptyCodePositions.length > 0) {
-      issues.push({
-        taskId,
-        isBlocking: true,
-        message: `${taskLabel}: заполните пустые основные коды №${emptyCodePositions.join(', ')}.`,
-      })
-    }
+      if (emptyCodePositions.length > 0) {
+        issues.push({
+          taskId,
+          isBlocking: true,
+          message: `${taskLabel}: заполните пустые основные коды №${emptyCodePositions.join(', ')}.`,
+        })
+      }
 
-    const requiredCodesError = getRequiredMainCodesValidationError(task)
-    if (requiredCodesError) {
-      issues.push({
-        taskId,
-        message: `${taskLabel}: ${requiredCodesError}`,
-      })
+      const requiredCodesError = getRequiredMainCodesValidationError(task)
+      if (requiredCodesError) {
+        issues.push({
+          taskId,
+          message: `${taskLabel}: ${requiredCodesError}`,
+        })
+      }
     }
 
     const duplicateCodeConflicts = getTaskDuplicateCodeConflicts(task)
@@ -1451,8 +1458,6 @@ const GamesPage = ({
     })
   }, [])
   const [expandedTaskIds, setExpandedTaskIds] = useState([])
-  const [startedGameLockedTaskCount, setStartedGameLockedTaskCount] =
-    useState(0)
   const [isTeamsModalOpen, setIsTeamsModalOpen] = useState(false)
   const [isTeamsModalReadOnly, setIsTeamsModalReadOnly] = useState(false)
   const [teamsModalState, setTeamsModalState] = useState({
@@ -4180,103 +4185,55 @@ const GamesPage = ({
     return type === 'photo'
   }, [editingGame?.type, selectedGame?.type])
 
-  const startedGameTaskOrderLockGameId = useMemo(() => {
-    if (!activeEditGame) {
-      return ''
-    }
-    if (
-      String(activeEditGame.status || '')
-        .trim()
-        .toLowerCase() !== 'started'
-    ) {
-      return ''
-    }
-
-    const mongoId =
-      typeof activeEditGame.mongoId === 'string' ? activeEditGame.mongoId : ''
-    if (isObjectIdLike(mongoId)) {
-      return mongoId
-    }
-
-    const gameId =
-      typeof activeEditGame.id === 'string' ? activeEditGame.id : ''
-    if (isObjectIdLike(gameId)) {
-      return gameId
-    }
-
-    return ''
-  }, [activeEditGame])
-
-  useEffect(() => {
-    if (!isEditModalOpen && !isTasksModalOpen) {
-      setStartedGameLockedTaskCount(0)
-      return
-    }
-    if (!startedGameTaskOrderLockGameId) {
-      setStartedGameLockedTaskCount(0)
-      return
-    }
-
-    let isCancelled = false
-
-    const resolveLockedCountFromStatus = (statusData) => {
-      const tasksCount =
-        Number.isInteger(statusData?.tasksCount) && statusData.tasksCount > 0
-          ? statusData.tasksCount
-          : 0
-      if (tasksCount <= 0) {
-        return 0
+  const isEditingStartedGame =
+    isTasksModalOpen &&
+    canEditSelectedGameTasks &&
+    activeEditGame?.status === 'started'
+  const taskProgressGameId = isEditingStartedGame
+    ? resolvePersistedGameId(activeEditGame)
+    : ''
+  const taskProgressQuery = useQuery({
+    queryKey: ['cabinet-started-tasks', taskProgressGameId],
+    enabled: Boolean(taskProgressGameId),
+    refetchInterval: 10_000,
+    queryFn: async ({ signal }) => {
+      const { json } = await requestApiJson(
+        `/api/cabinet/admin/game-status?gameId=${encodeURIComponent(taskProgressGameId)}&view=task-locks`,
+        { signal, cache: 'no-store', fallbackMessage: 'Не удалось получить прогресс команд' },
+      )
+      if (
+        !Array.isArray(json?.data?.startedTaskIds) ||
+        typeof json.data.taskCountLocked !== 'boolean'
+      ) {
+        throw new Error('Не удалось получить прогресс команд')
       }
+      return json.data
+    },
+  })
+  const startedTaskIds = taskProgressQuery.data?.startedTaskIds
+  const isTaskCountLocked =
+    isEditingStartedGame && (taskProgressQuery.data?.taskCountLocked ?? true)
+  const taskOrderTasks = (taskEditorDraft ?? activeEditGame)?.tasks
 
-      const teams = Array.isArray(statusData?.teams) ? statusData.teams : []
-      let maxLockedCount = 0
+  const isTaskReorderLocked = useCallback(
+    (from, to = from) => {
+      if (!isEditingStartedGame) return false
+      if (!startedTaskIds) return true
+      if (!startedTaskIds.length) return false
+      return (
+        taskOrderTasks
+          ?.slice(Math.min(from, to), Math.max(from, to) + 1)
+          .some((task) => startedTaskIds.includes(task.id)) ?? false
+      )
+    },
+    [isEditingStartedGame, startedTaskIds, taskOrderTasks],
+  )
 
-      teams.forEach((team) => {
-        const rawActiveTaskIndex = Number(team?.activeTaskIndex)
-        const activeTaskIndex = Number.isFinite(rawActiveTaskIndex)
-          ? Math.max(0, Math.floor(rawActiveTaskIndex))
-          : 0
-
-        const completedCount = team?.isTeamFinished
-          ? tasksCount
-          : team?.isTeamOnBreak || team?.isActiveTaskFailed
-            ? Math.min(tasksCount, activeTaskIndex + 1)
-            : Math.min(tasksCount, activeTaskIndex)
-
-        if (completedCount > maxLockedCount) {
-          maxLockedCount = completedCount
-        }
-      })
-
-      return maxLockedCount
-    }
-
-    ;(async () => {
-      try {
-        const { json } = await requestApiJson(
-          `/api/cabinet/admin/game-status?gameId=${encodeURIComponent(
-            startedGameTaskOrderLockGameId,
-          )}`,
-          { fallbackMessage: 'Не удалось получить прогресс команд' },
-        )
-
-        if (isCancelled) {
-          return
-        }
-
-        const nextLockedCount = resolveLockedCountFromStatus(json?.data)
-        setStartedGameLockedTaskCount(nextLockedCount)
-      } catch {
-        if (!isCancelled) {
-          setStartedGameLockedTaskCount(0)
-        }
-      }
-    })()
-
-    return () => {
-      isCancelled = true
-    }
-  }, [isEditModalOpen, isTasksModalOpen, startedGameTaskOrderLockGameId])
+  const isTaskRemovalLocked = useCallback(
+    (index) =>
+      isTaskCountLocked || isTaskReorderLocked(index, (taskOrderTasks?.length ?? 0) - 1),
+    [isTaskCountLocked, isTaskReorderLocked, taskOrderTasks?.length],
+  )
 
   const handleCreateSeasonForEditGame = useCallback(async () => {
     const gameForEdit = editingGame ?? selectedGame
@@ -4782,7 +4739,7 @@ const GamesPage = ({
   )
 
   const handleAddTask = useCallback(() => {
-    if (!canEditSelectedGame) return
+    if (!canEditSelectedGameTasks || isTaskCountLocked) return
 
     const newTask = createTask()
     updateSelectedGame((game) => {
@@ -4801,22 +4758,24 @@ const GamesPage = ({
     })
     setExpandedTaskIds((prev) => [...prev, newTask.id])
     return newTask.id
-  }, [canEditSelectedGame, updateSelectedGame])
+  }, [canEditSelectedGameTasks, isTaskCountLocked, updateSelectedGame])
 
   const handleRemoveTask = useCallback(
     (taskId) => {
-      if (!canEditSelectedGame) return
+      if (!canEditSelectedGameTasks) return
+      const index = taskOrderTasks?.findIndex((task) => task.id === taskId) ?? -1
+      if (index < 0 || isTaskRemovalLocked(index)) return
       updateSelectedGame((game) => ({
         tasks: (game.tasks ?? []).filter((task) => task.id !== taskId),
       }))
       setExpandedTaskIds((prev) => prev.filter((id) => id !== taskId))
     },
-    [canEditSelectedGame, updateSelectedGame],
+    [canEditSelectedGameTasks, isTaskRemovalLocked, taskOrderTasks, updateSelectedGame],
   )
 
   const handleReorderTask = useCallback(
     (fromIndex, toIndex) => {
-      if (!canEditSelectedGame) {
+      if (!canEditSelectedGameTasks) {
         return
       }
 
@@ -4826,10 +4785,7 @@ const GamesPage = ({
         return
       }
 
-      const gameForUpdate = editingGame ?? selectedGame
-      const tasksCount = Array.isArray(gameForUpdate?.tasks)
-        ? gameForUpdate.tasks.length
-        : 0
+      const tasksCount = taskOrderTasks?.length ?? 0
       if (tasksCount <= 1) {
         return
       }
@@ -4837,22 +4793,12 @@ const GamesPage = ({
         return
       }
 
-      const isStartedGame =
-        String(gameForUpdate?.status || '')
-          .trim()
-          .toLowerCase() === 'started'
-      if (isStartedGame) {
-        const lockedCount = Math.max(0, Number(startedGameLockedTaskCount) || 0)
-        if (from < lockedCount || to < lockedCount) {
-          setFeedback({
-            type: 'error',
-            message:
-              lockedCount === 1
-                ? 'Первое задание уже пройдено и не может менять порядок.'
-                : `Первые ${lockedCount} заданий уже пройдены и не могут менять порядок.`,
-          })
-          return
-        }
+      if (isTaskReorderLocked(from, to)) {
+        setFeedback({
+          type: 'error',
+          message: 'Нельзя менять позицию задания, которое уже начала команда.',
+        })
+        return
       }
 
       updateSelectedGame((game) => {
@@ -4875,32 +4821,12 @@ const GamesPage = ({
       })
     },
     [
-      canEditSelectedGame,
-      editingGame,
-      selectedGame,
+      canEditSelectedGameTasks,
+      isTaskReorderLocked,
       setFeedback,
-      startedGameLockedTaskCount,
+      taskOrderTasks?.length,
       updateSelectedGame,
     ],
-  )
-
-  const isTaskReorderLocked = useCallback(
-    (taskIndex) => {
-      const gameForEdit = editingGame ?? selectedGame
-      const isStartedGame =
-        String(gameForEdit?.status || '')
-          .trim()
-          .toLowerCase() === 'started'
-      if (!isStartedGame) {
-        return false
-      }
-      const index = Number(taskIndex)
-      if (!Number.isInteger(index) || index < 0) {
-        return false
-      }
-      return index < (Number(startedGameLockedTaskCount) || 0)
-    },
-    [editingGame, selectedGame, startedGameLockedTaskCount],
   )
 
   const handleTaskFieldChange = useCallback(
@@ -5945,24 +5871,27 @@ const GamesPage = ({
           const errors = Array.isArray(json?.data?.errors)
             ? json.data.errors
             : []
+          const warnings = Array.isArray(json?.data?.warnings)
+            ? json.data.warnings
+            : []
           const hasErrors = Boolean(json?.data?.hasErrors) || errors.length > 0
 
-          return { hasErrors, errors }
+          return { hasErrors, errors, warnings }
         }
 
         if (actionId === 'check_game') {
           setStatusProgressMessage('Проверяем игру…')
           const validation = await runGameValidation()
-          setStatusValidationResult({
-            hasErrors: validation.hasErrors,
-            errors: validation.errors,
-          })
+          setStatusValidationResult(validation)
+          const hasWarnings = validation.warnings.length > 0
           setToastEvent({
             id: `game-check-${Date.now()}`,
-            type: validation.hasErrors ? 'error' : 'success',
+            type: validation.hasErrors ? 'error' : hasWarnings ? 'warning' : 'success',
             message: validation.hasErrors
               ? `Обнаружены ошибки: ${validation.errors.length}`
-              : 'Проверка завершена: ошибок не найдено',
+              : hasWarnings
+                ? `Обнаружены предупреждения (${validation.warnings.length})`
+                : 'Проверка завершена: ошибок не найдено',
           })
           return
         }
@@ -6000,10 +5929,7 @@ const GamesPage = ({
         if (actionId === 'start_game') {
           setStatusProgressMessage('Проверяем игру перед запуском…')
           const validation = await runGameValidation()
-          setStatusValidationResult({
-            hasErrors: validation.hasErrors,
-            errors: validation.errors,
-          })
+          setStatusValidationResult(validation)
 
           if (validation.hasErrors) {
             setFeedback({
@@ -8976,7 +8902,9 @@ const GamesPage = ({
                 handleAddTask={handleAddTask}
                 handleReorderTask={handleReorderTask}
                 isTaskReorderLocked={isTaskReorderLocked}
-                startedGameLockedTaskCount={startedGameLockedTaskCount}
+                isTaskRemovalLocked={isTaskRemovalLocked}
+                startedTaskIds={isEditingStartedGame ? startedTaskIds ?? null : undefined}
+                isTaskCountLocked={isTaskCountLocked}
                 handleRemoveTask={handleRemoveTask}
                 handleTaskFieldChange={handleTaskFieldChange}
                 handleTaskNumberChange={handleTaskNumberChange}

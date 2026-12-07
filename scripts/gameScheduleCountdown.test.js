@@ -40,7 +40,9 @@ test('отсчёт выбирается по статусу, истечение 
   const now = Date.parse('2026-10-06T15:00:00Z')
   const game = { status: 'active', dateStart: '2026-10-06T15:10:00Z', dateEnd }
   assert.equal(resolveGameScheduleCountdown(game, now).seconds, 600)
-  assert.equal(resolveGameScheduleCountdown(game, now).label, 'До начала игры')
+  assert.equal(resolveGameScheduleCountdown(game, now).label, 'До запланированного старта')
+  assert.equal(resolveGameScheduleCountdown(game, now + 660000).seconds, 0)
+  assert.equal(game.status, 'active')
   game.status = 'started'
   assert.equal(resolveGameScheduleCountdown(game, now).seconds, 3600)
   assert.equal(resolveGameScheduleCountdown(game, now).label, 'До конца игры')

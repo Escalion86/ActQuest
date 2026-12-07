@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic'
 import CabinetButton from '@components/cabinet/CabinetButton'
 import CabinetInputField from '@components/cabinet/CabinetInputField'
 import CabinetNumberField from '@components/cabinet/CabinetNumberField'
+import CabinetSelectField from '@components/cabinet/CabinetSelectField'
 import CabinetDurationField from '@components/cabinet/CabinetDurationField'
 import CabinetTextareaField from '@components/cabinet/CabinetTextareaField'
 import ImagesInput from '@components/cabinet/ImagesInput'
@@ -30,7 +31,7 @@ import {
   TaskWarningIcon,
   AccordionChevronIcon,
 } from '@components/modals/game-edit/sharedIcons'
-import { getRequiredMainCodesValidationError, normalizeClassicCode } from '@helpers/classicGameRules'
+import { getRequiredMainCodesValidationError, isTechnicalTask, normalizeClassicCode } from '@helpers/classicGameRules'
 import TaskTimingFields from '../TaskTimingFields'
 import TaskClueCoverage from '../TaskClueCoverage'
 import { getTaskClueCountError } from '@helpers/taskTiming'
@@ -81,6 +82,9 @@ const TaskItem = ({
   isExpanded,
   toggleTaskExpansion,
   isTaskOrderLocked,
+  isTaskDropLocked,
+  isTaskRemovalLocked,
+  isTaskTypeLocked,
   canEditSelectedGame,
   isSaving,
   selectedGame,
@@ -170,13 +174,20 @@ const TaskItem = ({
     hasRichMarkupForValidation(task?.taskRich) ||
     hasTaskMedia
   const taskClues = Array.isArray(task?.clues) ? task.clues : []
+  const isBonusTask = Boolean(
+    isAlternative ? selectedGame.tasks?.[index]?.isBonusTask : task.isBonusTask,
+  )
+  const isTechnical = isTechnicalTask(task)
+  const hasMainCodes = !isPhotoGame && !isTechnical
+  const bonusCodesCount = Array.isArray(task.bonusCodes) ? task.bonusCodes.length : 0
+  const penaltyCodesCount = Array.isArray(task.penaltyCodes) ? task.penaltyCodes.length : 0
   const clueCoverageTask = isAlternative ? { ...task, taskDuration: selectedGame.tasks?.[index]?.taskDuration, clueIntervals: selectedGame.tasks?.[index]?.clueIntervals } : task
   const hasFilledClue = taskClues.some(
     (clue) =>
       getClueText(clue).trim() !== '' ||
       hasRichMarkupForValidation(clue?.clueRich),
   )
-  const normalizedCodes = (Array.isArray(task?.codes) ? task.codes : [])
+  const normalizedCodes = (!isTechnical && Array.isArray(task?.codes) ? task.codes : [])
     .map((codeValue) => (typeof codeValue === 'string' ? codeValue.trim() : ''))
     .filter(Boolean)
   const codeDuplicateCounts = normalizedCodes.reduce((acc, codeValue) => {
@@ -193,7 +204,7 @@ const TaskItem = ({
   const hasGameCodeConflict = (code) =>
     Boolean(gameCodeKeys?.has(normalizeClassicCode(code)))
   const containsGameCodeConflict = (content) =>
-    (content?.codes ?? []).some(hasGameCodeConflict) ||
+    (!isTechnicalTask(content) && (content?.codes ?? []).some(hasGameCodeConflict)) ||
     (content?.bonusCodes ?? []).some((entry) => hasGameCodeConflict(entry?.code)) ||
     (content?.penaltyCodes ?? []).some((entry) => hasGameCodeConflict(entry?.code))
   const hasTaskGameCodeConflict = !contentOnly && gameCodeKeys?.size > 0 && (
@@ -208,7 +219,7 @@ const TaskItem = ({
       ? null
       : Number(rawRequiredCodes)
   const hasRequiredCodesError =
-    !isPhotoGame && Boolean(getRequiredMainCodesValidationError(task))
+    hasMainCodes && Boolean(getRequiredMainCodesValidationError(task))
   const hasPostTaskMessage =
     (typeof task?.postMessage === 'string' && task.postMessage.trim() !== '') ||
     stripHtmlToPlainText(task?.postMessageRich).trim() !== '' ||
@@ -223,13 +234,13 @@ const TaskItem = ({
     (isPhotoGame && taskClues.length === 0 && task.allowIncompleteClues !== true) ||
     Boolean(getTaskClueCountError(selectedGame, clueCoverageTask)) ||
     (taskClues.length > 0 && !hasFilledClue) ||
-    (!isPhotoGame && normalizedCodes.length === 0) ||
+    (hasMainCodes && normalizedCodes.length === 0) ||
     hasRequiredCodesError
   const customTaskPublicTitle =
     typeof task.publicTitle === 'string' ? task.publicTitle.trim() : ''
   const taskBadgeLabel = useCustomTaskPublicTitles
     ? customTaskPublicTitle || `${index + 1} Задание`
-    : task.isBonusTask
+    : isBonusTask
       ? `${index + 1} Бонусное задание`
       : `${index + 1} Задание`
 
@@ -253,7 +264,7 @@ const TaskItem = ({
       }}
       onDragOver={(event) => {
         if (contentOnly) return
-        if (!draggedTaskId || draggedTaskId === task.id || isTaskOrderLocked) {
+        if (!draggedTaskId || draggedTaskId === task.id || isTaskOrderLocked || isTaskDropLocked) {
           return
         }
         event.preventDefault()
@@ -370,7 +381,7 @@ const TaskItem = ({
         >
           <div
             className={`absolute top-0 left-0 shrink-0 rounded-br-full border-b border-r px-3 py-0 text-[11px] font-semibold ${
-              task.isBonusTask
+              isBonusTask
                 ? 'border-violet-300/70 bg-violet-100/80 text-violet-700 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-200'
                 : 'border-cyan-300/70 bg-cyan-100/70 text-cyan-700 dark:border-cyan-500/40 dark:bg-cyan-500/10 dark:text-cyan-200'
             }`}
@@ -382,7 +393,8 @@ const TaskItem = ({
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-200">
               <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
                 {task.canceled ? <span>Отменено</span> : null}
-                <span>Коды:</span>
+                {isTechnical && <span>{isBonusTask ? 'Завершает капитан' : 'Техническое'}</span>}
+                {(!isTechnical || bonusCodesCount > 0 || penaltyCodesCount > 0) && <span>Коды:</span>}
                 {normalizedCodes.length > 0 ? (
                   <span className="inline-flex items-center gap-1">
                     {requiredCodesCount !== null &&
@@ -396,20 +408,17 @@ const TaskItem = ({
                       {normalizedCodes.length}
                     </span>
                   </span>
-                ) : !isPhotoGame ? (
+                ) : hasMainCodes ? (
                   <TaskWarningIcon title="Основные коды не заполнены" />
                 ) : null}
-                {(Array.isArray(task.bonusCodes) ? task.bonusCodes.length : 0) >
-                0 ? (
+                {bonusCodesCount > 0 ? (
                   <span className="inline-flex min-w-5 items-center justify-center rounded-full border border-emerald-300/70 bg-emerald-100/80 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200">
-                    {task.bonusCodes.length}
+                    {bonusCodesCount}
                   </span>
                 ) : null}
-                {(Array.isArray(task.penaltyCodes)
-                  ? task.penaltyCodes.length
-                  : 0) > 0 ? (
+                {penaltyCodesCount > 0 ? (
                   <span className="inline-flex min-w-5 items-center justify-center rounded-full border border-rose-300/70 bg-rose-100/80 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">
-                    {task.penaltyCodes.length}
+                    {penaltyCodesCount}
                   </span>
                 ) : null}
                 <span>·</span>
@@ -559,6 +568,26 @@ const TaskItem = ({
               labelClassName={fieldLabelClassName}
               inputClassName={fieldInputClassName}
             />
+            {selectedGame.type === 'classic' && (
+              <div className="space-y-2">
+                <CabinetSelectField
+                  id={`task-type-${task.id}`}
+                  label={isBonusTask ? 'Способ выполнения' : 'Тип задания'}
+                  value={isTechnical ? 'technical' : ''}
+                  onChange={(event) => handleTaskFieldChange(task.id, 'type', event.target.value || undefined)}
+                  disabled={!canEditSelectedGame || isSaving || isTaskTypeLocked || ['finished', 'closed'].includes(selectedGame.status)}
+                >
+                  <option value="">{isBonusTask ? 'Основные коды' : 'Обычное'}</option>
+                  <option value="technical">{isBonusTask ? 'Кнопка «Завершить задание»' : 'Техническое'}</option>
+                </CabinetSelectField>
+                {isTechnical && (
+                  <p className="text-sm text-slate-500 dark:text-slate-300">
+                    Капитан завершает задание вручную. Бонусные и штрафные коды можно ввести до завершения.
+                    {task.codes?.length > 0 && ' При сохранении основные коды будут удалены.'}
+                  </p>
+                )}
+              </div>
+            )}
             {selectedGameAgents.length > 0 ? (
               <div className="space-y-2">
                 <p className={fieldLabelClassName}>Агенты задания</p>
@@ -1118,8 +1147,8 @@ const TaskItem = ({
             </div>
           </div>
 
-          {/* Main codes (non-photo) */}
-          {!isPhotoGame && (
+          {/* Основные коды */}
+          {hasMainCodes && (
             <div>
               <h4 className="text-sm font-semibold text-slate-700 dark:text-white">
                 {withRequiredMark(
@@ -1853,7 +1882,7 @@ const TaskItem = ({
               tone="danger"
               size="sm"
               className="inline-flex items-center justify-center"
-              disabled={!canEditSelectedGame || isSaving}
+              disabled={!canEditSelectedGame || isSaving || isTaskRemovalLocked}
             >
               Удалить задание
             </CabinetButton>
@@ -1874,6 +1903,7 @@ TaskItem.propTypes = {
   renderCodeReward: PropTypes.func,
   descriptionExtras: PropTypes.node,
   task: PropTypes.shape({
+    type: PropTypes.oneOf(['technical']),
     taskDuration: PropTypes.number,
     clueIntervals: PropTypes.arrayOf(PropTypes.number),
     allowIncompleteClues: PropTypes.bool,
@@ -1909,6 +1939,9 @@ TaskItem.propTypes = {
   isExpanded: PropTypes.bool.isRequired,
   toggleTaskExpansion: PropTypes.func.isRequired,
   isTaskOrderLocked: PropTypes.bool.isRequired,
+  isTaskDropLocked: PropTypes.bool,
+  isTaskRemovalLocked: PropTypes.bool,
+  isTaskTypeLocked: PropTypes.bool,
   canEditSelectedGame: PropTypes.bool.isRequired,
   isSaving: PropTypes.bool.isRequired,
   selectedGame: PropTypes.shape({
@@ -1916,6 +1949,7 @@ TaskItem.propTypes = {
     id: PropTypes.string,
     name: PropTypes.string,
     type: PropTypes.string,
+    status: PropTypes.string,
     description: PropTypes.string,
     dateStart: PropTypes.string,
     location: PropTypes.string,

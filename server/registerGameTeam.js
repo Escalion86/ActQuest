@@ -21,7 +21,7 @@ const withRegistrationLock = async (model, filter, run) => {
   if (!locked) throw registrationFailure('Регистрация уже обрабатывается. Повторите попытку.')
 
   try {
-    return await run(locked)
+    return await run(locked, token)
   } finally {
     await model.updateOne(
       { _id: locked._id, 'registrationLock.token': token },

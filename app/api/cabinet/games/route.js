@@ -12,6 +12,7 @@ import {
   resolveGameOrganizerForCreate,
 } from '@helpers/gameOrganizer'
 import canCreateStoryGame from '@helpers/storyGameAccess'
+import { normalizeGameTaskTypes } from '@helpers/classicGameRules'
 import { getGameCodesValidationErrors, normalizeGameCodes } from '@helpers/gameCodes'
 import { GameStageError } from '@server/buildGameStageResult'
 import { addGameStageDate } from '@server/gameStages'
@@ -132,6 +133,10 @@ export async function POST(request) {
       },
       { status: 403 },
     )
+  }
+
+  if (Array.isArray(payload.tasks)) {
+    payload.tasks = normalizeGameTaskTypes(payload.tasks, gameType)
   }
 
   if (rawBody?.addToStage !== true && Object.prototype.hasOwnProperty.call(payload, 'gameCodes')) {

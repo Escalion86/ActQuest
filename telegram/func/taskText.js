@@ -6,6 +6,7 @@ import linkifyText from './linkifyText'
 import sanitize from '@helpers/sanitize'
 import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask } from '@helpers/taskTiming'
 import { getTaskTimeAdjustmentSeconds, isTimeAddingForTask, getActiveTaskFreeze, getTimeAddingSeconds } from '@helpers/taskTimeAdjustments'
+import { isTechnicalTask } from '@helpers/classicGameRules'
 
 const getTaskBodyHtml = ({ taskTextValue, taskRichValue, format }) => {
   if (
@@ -37,6 +38,7 @@ const taskText = ({
 }) => {
   const { tasks } = game
   const taskEntry = tasks[taskNum] || {}
+  const isTechnical = format === 'web' && game.type === 'classic' && isTechnicalTask(taskEntry)
   taskDuration = getTaskDurationSeconds({ ...game, taskDuration }, taskEntry)
   const clueTimes = getClueTimesSeconds({ ...game, cluesDuration }, taskEntry)
   const {
@@ -218,7 +220,7 @@ const taskText = ({
                   : ''
               }`
         }`
-      : `\n\n<b>Количество кодов на локации:</b> ${codes?.length ?? 0}${
+      : isTechnical ? '' : `\n\n<b>Количество кодов на локации:</b> ${codes?.length ?? 0}${
           numCodesToCompliteTask
             ? `\n<b>Количество кодов необходимое для выполнения задания:</b> ${numCodesToCompliteTask}`
             : ''
@@ -248,7 +250,7 @@ const taskText = ({
           .join('\n')}`
       : ''
   }${
-    game.type !== 'photo' && (findedCodesInTask.length > 0 || virtualCodesCount > 0)
+    game.type !== 'photo' && !isTechnical && (findedCodesInTask.length > 0 || virtualCodesCount > 0)
       ? `${findedCodesInTask.length > 0 ? `\n\n<b>Найденные коды:</b>\n"${findedCodesInTask.join('", "')}"` : ''}${virtualCodesCount > 0 ? `\n\n<b>Закрыто отмычкой:</b> ${virtualCodesCount}` : ''}\n\nОсталось найти ${getNounCodes(numOfCodesToFindLeft)}`
       : ''
   }${

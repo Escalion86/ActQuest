@@ -14,20 +14,21 @@ export default function ClassicStageTaskItem({ updateSelectedGame, canManageClas
   const [overClue, setOverClue] = useState(null)
   const pointerClue = useRef(null)
   const { task, selectedGame: game, index } = props
-  const disabled = !props.canEditSelectedGame || props.isSaving || ['started', 'finished', 'closed'].includes(game.status)
+  const canEditContent = props.canEditSelectedGame && !props.isSaving && !['finished', 'closed'].includes(game.status)
+  const disabled = !canEditContent || game.status === 'started'
   const variant = task.variantConfig?.enabled ? task.variants?.find((entry) => entry.id === selection) : null
   const variantId = variant?.id || 'default'
   const content = variant ? classicEditorContent(variant.content || {}, variant.id) : task
   const items = game.classicItems || []
   const updateContent = (update, item) => {
-    if (disabled) return
+    if (!canEditContent) return
     updateSelectedGame((previous) => updateClassicEditorContent(item ? { ...previous, classicItems: [...(previous.classicItems || []), item] } : previous, task.id, variantId, update))
   }
   const field = (_id, name, value) => updateContent(() => ({ [name]: value }))
   const nullable = (value) => value === '' || value == null || !Number.isFinite(Number(value)) ? null : Number(value)
   const listChange = (name, id, key, value) => updateContent((current) => ({ [name]: (current[name] || []).map((entry) => entry.id === id ? { ...entry, [key]: value } : entry) }))
   const codeChange = (category, key, value, remove = false) => {
-    if (disabled) return
+    if (!canEditContent) return
     updateSelectedGame((previous) => changeClassicEditorCode(previous, task.id, variantId, category, key, value, remove))
   }
   const reorderClue = (_id, from, to) => updateContent((current) => {
@@ -65,7 +66,7 @@ export default function ClassicStageTaskItem({ updateSelectedGame, canManageClas
     setDraggedClueMeta: setDraggedClue, setDragOverClueMeta: setOverClue,
     resetTouchClueDragState: resetDrag,
     handleClueHandlePointerDown: (taskId, clueId, allowed, event) => {
-      if (!allowed || disabled) return
+      if (!allowed || !canEditContent) return
       event.preventDefault()
       pointerClue.current = { taskId, clueId, overId: null }
       setDraggedClue({ taskId, clueId })
@@ -101,7 +102,7 @@ export default function ClassicStageTaskItem({ updateSelectedGame, canManageClas
       <ClassicVariantsEditor game={game} stageIndex={index} variantId={variantId} onSelectVariant={(id) => { setSelection(id); resetDrag() }} onChange={updateSelectedGame} disabled={disabled} />
     )}
     <h3 className="font-semibold">{variant ? `Задание варианта «${variant.title}»` : 'Основное задание'}</h3>
-    <TaskItem {...props} {...handlers} {...dragHandlers} key={variantId} task={content} contentOnly hideDeleteAction isAlternative={Boolean(variant)} isExpanded canEditSelectedGame={!disabled} renderCodeReward={renderCodeReward}
+    <TaskItem {...props} {...handlers} {...dragHandlers} key={variantId} task={content} contentOnly hideDeleteAction isAlternative={Boolean(variant)} isExpanded canEditSelectedGame={canEditContent} renderCodeReward={renderCodeReward}
       descriptionExtras={<ClassicTriggerBlocksEditor
         blocks={content.triggerBlocks}
         triggers={game.classicTriggers || []}

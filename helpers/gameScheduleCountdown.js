@@ -6,7 +6,7 @@ export const resolveGameScheduleCountdown = (game, now = Date.now()) => {
   const target = new Date(dateValue).getTime()
   if (!Number.isFinite(target)) return null
   return {
-    label: isBeforeStart ? 'До начала игры' : 'До конца игры',
+    label: isBeforeStart ? 'До запланированного старта' : 'До конца игры',
     target,
     seconds: Math.max(Math.ceil((target - now) / 1000), 0),
   }

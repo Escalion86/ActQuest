@@ -1,5 +1,5 @@
 import { classicStageId, getClassicStageProgress, getClassicVariantChoices, resolveClassicTask } from '../helpers/classicVariants.js'
-import { normalizeClassicCode, resolveRequiredMainCodesCount, getClassicTaskEffectiveElapsedSeconds, getClassicTaskTimeAdjustmentSeconds, resolveForceClueCost } from '../helpers/classicGameRules.js'
+import { normalizeClassicCode, resolveRequiredMainCodesCount, getClassicTaskEffectiveElapsedSeconds, getClassicTaskTimeAdjustmentSeconds, isTechnicalTask, resolveForceClueCost } from '../helpers/classicGameRules.js'
 import { buildLinearTaskSequence, getTeamTaskSequence } from '../helpers/taskDistribution.js'
 import { getClassicItemUseBlockReason } from '../helpers/classicItemEffects.js'
 import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask } from '../helpers/taskTiming.js'
@@ -14,7 +14,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value))
 const stamp = (value) => new Date(value).getTime()
 
 // Все изменения рассчитываются в памяти и сохраняются одной записью документа.
-export const runClassicVariants = ({ game, gameTeam, action, message, stageId, variantId, itemId, requestId, penaltyKey, isCaptain = false, isAdmin = false, actorId = null, now = new Date(), dynamicTimeCode }) => {
+export const runClassicVariants = ({ game, gameTeam, action, message, stageId, taskIndex, variantId, itemId, requestId, penaltyKey, isCaptain = false, isAdmin = false, actorId = null, now = new Date(), dynamicTimeCode }) => {
   const team = clone(gameTeam)
   const reply = { message: '', statusCode: 200 }
   const fail = (text, statusCode = 409) => Object.assign(reply, { message: text, statusCode })
@@ -145,7 +145,7 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
   }
   if (mutation && (step !== originalStep || !task || (stageId && requestedIndex !== index))) fail('Этап уже изменился. Обновите экран.')
   else if (action && !isCaptain) fail('Это действие доступно только капитану.', 403)
-  else if (['forceClue', 'failTask', 'finishBreak'].includes(action) && !stageId) fail('Не указан этап капитанского действия. Обновите экран.', 400)
+  else if (['forceClue', 'failTask', 'finishBreak', 'completeTask'].includes(action) && !stageId) fail('Не указан этап капитанского действия. Обновите экран.', 400)
   else if (task && mutation) {
     const entry = record(index)
     const ended = team.endTime[index] || team.taskFailures.find((entry) => entry.taskIndex === index)?.failedAt
@@ -154,6 +154,15 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
       if (!ended || game.allowCaptainFinishBreak === false || step === count - 1) fail('Завершение перерыва недоступно.')
       else { advance(now); reply.message = 'Перерыв завершён.' }
     } else if (ended) fail('Этап уже завершён.')
+    else if (action === 'completeTask') {
+      if (!Number.isInteger(taskIndex) || taskIndex < 0) fail('Не указано задание. Обновите экран.', 400)
+      else if (taskIndex !== index) fail('Задание уже изменилось. Обновите экран.')
+      else if (!entry.selectedVariantId || !isTechnicalTask(effective)) fail('У этого задания недоступно ручное завершение.')
+      else {
+        team.endTime[index] = now
+        reply.message = 'Задание выполнено.'
+      }
+    }
     else if (isAdmin && action === 'force_complete') {
       if (!entry.selectedVariantId) fail('Сначала команда должна выбрать вариант.')
       else { team.endTime[index] = now; reply.message = 'Задание завершено администратором.' }
@@ -203,7 +212,10 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
       const code = normalizeClassicCode(message)
       const bonus = effective.bonusCodes?.find((entry) => normalizeClassicCode(entry.code) === code)
       const penalty = effective.penaltyCodes?.find((entry) => normalizeClassicCode(entry.code) === code)
-      const main = (effective.codes || []).some((value) => normalizeClassicCode(value) === code) || (effective.codes?.[0] === '[time]' && code === dynamicTimeCode)
+      const main = !isTechnicalTask(effective) && (
+        (effective.codes || []).some((value) => normalizeClassicCode(value) === code) ||
+        (effective.codes?.[0] === '[time]' && code === dynamicTimeCode)
+      )
       const category = bonus ? 'bonus' : penalty ? 'penalty' : main ? 'main' : 'wrong'
       const codeTriggers = getClassicTriggerCodes(game, code)
       const gameCode = category === 'wrong' && !codeTriggers.length
@@ -242,5 +254,8 @@ export const runClassicVariants = ({ game, gameTeam, action, message, stageId, v
     }
   }
   tick()
+  if (action === 'completeTask' && reply.statusCode === 200) {
+    reply.shouldResetMessages = step !== team.activeNum
+  }
   return { gameTeam: team, result: reply }
 }

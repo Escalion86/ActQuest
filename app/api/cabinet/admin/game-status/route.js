@@ -3,11 +3,11 @@ import { acquireGameProcessLock, releaseGameProcessLock, guardGameProgressModel,
 import normalizeTelegramId from '@helpers/normalizeTelegramId'
 import { normalizeTaskTheme } from '@helpers/taskThemes'
 import buildGameTaskOverview from '@helpers/buildGameTaskOverview'
-import { resolveRequiredMainCodesCount } from '@helpers/classicGameRules'
+import { isTechnicalTask, resolveRequiredMainCodesCount } from '@helpers/classicGameRules'
 import { getTaskTimeAdjustmentSeconds, isTimeAddingForTask as matchesTaskTimeAdding } from '@helpers/taskTimeAdjustments'
 import { getTimeAddingSeconds, getActiveTaskFreeze } from '@helpers/taskTimeAdjustments'
 import { getVirtualMainCodesCount, getClassicFoundMainCodesCount, getClassicItemStage } from '@helpers/classicItemProgress'
-import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask } from '@helpers/taskTiming'
+import { getTaskDurationSeconds, getClueTimesSeconds, getTimedCluesCountForTask, hasCustomTaskTiming } from '@helpers/taskTiming'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 
@@ -22,6 +22,8 @@ import dbConnectGlobal from '@utils/dbConnectGlobal'
 import { fetchUnreadTeamMessageCounts } from '@server/gameTeamMessages'
 import { notifyAgentsForGameTeamProgress } from '@server/agentNotifications'
 import { canAccessGameAsModerator } from '@helpers/gameAssignmentAccess'
+import { canManageGame } from '@server/gameHistory/gameManageAccess'
+import { gameTeamTaskProgressFields, getStartedGameTaskIds } from '@server/startedGameTasks'
 import {
   getTaskIndexForStep,
   getTeamTaskSequence,
@@ -85,7 +87,7 @@ const normalizeTaskPreview = (task, index, taskTheme) => {
       }))
     : []
 
-  const mainCodes = Array.isArray(task?.codes)
+  const mainCodes = !isTechnicalTask(task) && Array.isArray(task?.codes)
     ? task.codes
         .map((item) => normalizeText(item))
         .filter(Boolean)
@@ -105,6 +107,8 @@ const normalizeTaskPreview = (task, index, taskTheme) => {
 
   return {
     id: normalizeText(task?.id) || `task-${index + 1}`,
+    type: task?.type,
+    isBonusTask: Boolean(task?.isBonusTask),
     title: normalizeText(task?.title),
     publicTitle: normalizeText(task?.publicTitle),
     task: normalizeText(task?.task),
@@ -879,6 +883,7 @@ export async function GET(request) {
 
   const requestUrl = new URL(request.url)
   const gameId = requestUrl.searchParams.get('gameId')
+  const isTaskLocksView = requestUrl.searchParams.get('view') === 'task-locks'
 
   if (!gameId || typeof gameId !== 'string' || !gameId.trim()) {
     return NextResponse.json(
@@ -895,6 +900,47 @@ export async function GET(request) {
 
     const GamesModel = db.model('Games')
     const GamesTeamsModel = db.model('GamesTeams')
+
+    if (isTaskLocksView) {
+      const game = await GamesModel.findById(gameId.trim())
+        .select({
+          status: 1,
+          type: 1,
+          'tasks._id': 1,
+          'tasks.variantConfig.enabled': 1,
+          'tasks.itemRewards': 1,
+          'tasks.outcomeRewards': 1,
+          'tasks.taskDuration': 1,
+          'tasks.clueIntervals': 1,
+          'classicItems.id': 1,
+          'classicTriggers.id': 1,
+          clueIntervals: 1,
+          creatorUserId: 1,
+          creatorTelegramId: 1,
+          moderators: 1,
+        })
+        .lean()
+
+      if (!game) {
+        return NextResponse.json({ success: false, error: 'Игра не найдена' }, { status: 404 })
+      }
+      if (!canManageGame({ session, game })) {
+        return NextResponse.json({ success: false, error: 'Нет доступа к этой игре' }, { status: 403 })
+      }
+
+      const isStarted = game.status === 'started'
+      const teams = isStarted
+        ? await GamesTeamsModel.find({ gameId: gameId.trim() }).select(gameTeamTaskProgressFields).lean()
+        : []
+      return NextResponse.json({
+        success: true,
+        data: {
+          startedTaskIds: getStartedGameTaskIds(game.tasks, teams),
+          taskCountLocked: isStarted && (hasClassicVariants(game) || hasCustomTaskTiming(game) || teams.some((team) => team.taskSequence?.length)),
+        },
+      })
+    }
+
     const TeamsModel = db.model('Teams')
     const TeamsUsersModel = db.model('TeamsUsers')
     const UsersModel = db.model('Users')
@@ -1524,6 +1570,8 @@ export async function GET(request) {
         return {
           taskIndex,
           taskTitle: normalizeText(game.tasks?.[taskIndex]?.title) || 'Без названия',
+          taskType: taskSource?.type,
+          isBonusTask,
           taskDurationSeconds: getTaskDurationSeconds(game, taskSource),
           variantTitle: taskSource?.variantTitle || '',
           requiredCodesCount: resolveRequiredMainCodesCount(taskSource),
@@ -1559,6 +1607,9 @@ export async function GET(request) {
         (acc, task) => acc + (Number(task.completedSeconds) || 0),
         0,
       )
+      const bonusTasksTimeSeconds = game.type === 'classic'
+        ? taskStats.reduce((sum, task) => sum + (task.isBonusTask ? Number(task.completedSeconds) || 0 : 0), 0)
+        : 0
       const totalCodesPenaltySeconds = taskStats.reduce(
         (acc, task) =>
           acc +
@@ -1612,7 +1663,7 @@ export async function GET(request) {
         totalCodesBonusSeconds +
         totalAddingsBonusSeconds +
         totalPrequelBonusSeconds
-      const finalSeconds = totalTasksTimeSeconds + totalPenaltySeconds - totalBonusSeconds
+      const finalSeconds = totalTasksTimeSeconds - bonusTasksTimeSeconds + totalPenaltySeconds - totalBonusSeconds
       const totalFinalSeconds = game.type === 'classic' ? finalSeconds : Math.max(0, finalSeconds)
       const totalAcceptedCodesCount = taskStats.reduce(
         (acc, task) =>

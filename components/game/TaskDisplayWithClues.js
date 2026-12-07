@@ -3,6 +3,7 @@
 import PropTypes from 'prop-types'
 
 import RichTaskContentView from '@components/game/RichTaskContentView'
+import getNoun from '@helpers/getNoun'
 
 const normalizeClues = (value) =>
   (Array.isArray(value) ? value : [])
@@ -56,12 +57,13 @@ const TaskDisplayWithClues = ({
 }) => {
   const normalizedClues = normalizeClues(clues)
   const normalizedMeta = normalizeTaskMeta(taskMeta)
+  const isTechnicalTask = taskMeta?.type === 'technical'
   const shouldShowReducedRequiredCodes =
     normalizedMeta?.requiredCodesCount &&
     normalizedMeta.requiredCodesCount < normalizedMeta.mainCodesCount
-  const hasBonusOrPenaltyCodes =
-    (normalizedMeta?.bonusCodesCount || 0) > 0 ||
-    (normalizedMeta?.penaltyCodesCount || 0) > 0
+  const { bonusCodesCount = 0, penaltyCodesCount = 0 } = normalizedMeta ?? {}
+  const shouldShowCodeMeta =
+    normalizedMeta && (!isTechnicalTask || bonusCodesCount > 0 || penaltyCodesCount > 0)
 
   return (
     <>
@@ -95,30 +97,41 @@ const TaskDisplayWithClues = ({
         </div>
       ) : null}
 
-      {normalizedMeta ? (
+      {shouldShowCodeMeta ? (
         <div className={metaWrapperClassName}>
-          <p className={metaTextClassName}>
-            Количество кодов на локации: {normalizedMeta.mainCodesCount}
-          </p>
-          {shouldShowReducedRequiredCodes ? (
+          {isTechnicalTask ? (
+            <>
+              {bonusCodesCount > 0 ? (
+                <p className={metaTextClassName}>
+                  {getNoun(bonusCodesCount, 'бонусный код', 'бонусных кода', 'бонусных кодов')}
+                </p>
+              ) : null}
+              {penaltyCodesCount > 0 ? (
+                <p className={metaTextClassName}>
+                  {getNoun(penaltyCodesCount, 'штрафной код', 'штрафных кода', 'штрафных кодов')}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className={metaTextClassName}>
+              Кодов на локации: {normalizedMeta.mainCodesCount}
+              {bonusCodesCount > 0
+                ? ` + ${getNoun(bonusCodesCount, 'бонусный', 'бонусных', 'бонусных')}`
+                : null}
+              {penaltyCodesCount > 0
+                ? ` + ${getNoun(penaltyCodesCount, 'штрафной', 'штрафных', 'штрафных')}`
+                : null}
+            </p>
+          )}
+          {!isTechnicalTask && shouldShowReducedRequiredCodes ? (
             <p className={metaTextClassName}>
               Для выполнения задания достаточно ввести кодов:{' '}
               {normalizedMeta.requiredCodesCount}
             </p>
           ) : null}
-          {normalizedMeta.bonusCodesCount > 0 ? (
+          {!isTechnicalTask && bonusCodesCount > 0 ? (
             <p className={metaTextClassName}>
-              Есть бонусные коды: {normalizedMeta.bonusCodesCount}
-            </p>
-          ) : null}
-          {normalizedMeta.penaltyCodesCount > 0 ? (
-            <p className={metaTextClassName}>
-              Есть штрафные коды: {normalizedMeta.penaltyCodesCount}
-            </p>
-          ) : null}
-          {hasBonusOrPenaltyCodes ? (
-            <p className={metaTextClassName}>
-              Бонусные и штрафные коды работают до ввода основных кодов.
+              <em>Бонусные коды работают до ввода основных кодов!</em>
             </p>
           ) : null}
         </div>
@@ -148,6 +161,7 @@ TaskDisplayWithClues.propTypes = {
   clueContentClassName: PropTypes.string,
   clueContentTextClassName: PropTypes.string,
   taskMeta: PropTypes.shape({
+    type: PropTypes.string,
     mainCodesCount: PropTypes.number,
     requiredCodesCount: PropTypes.number,
     bonusCodesCount: PropTypes.number,

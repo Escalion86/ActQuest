@@ -369,6 +369,11 @@ const GameControlTeamStatsModal = ({
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-semibold text-slate-100">
                     {task.taskIndex + 1}. {task.taskTitle || 'Без названия'}
+                    {task.taskType === 'technical' && (
+                      <span className="ml-2 text-xs font-normal text-slate-400">
+                        {task.isBonusTask ? 'Бонусное · завершение кнопкой' : 'Техническое задание'}
+                      </span>
+                    )}
                   </h4>
                   <span className="text-xs text-slate-400">
                     Время на задании: {formatSeconds(task.completedSeconds)}
@@ -393,7 +398,9 @@ const GameControlTeamStatsModal = ({
                   {(task.virtualCodesCount > 0 || task.completionSource === 'portal') && <p className="text-xs sm:col-span-2">{task.completionSource === 'portal' ? 'Задание завершено порталом. ' : ''}{task.virtualCodesCount > 0 ? `Обязательных кодов закрыто отмычкой: ${task.virtualCodesCount}.` : ''}</p>}
                   {task.itemEffects?.length > 0 && <div className="space-y-1 rounded-lg border border-cyan-200 p-2 text-xs dark:border-cyan-800 sm:col-span-2"><p className="font-semibold">Применение предметов</p>{task.itemEffects.map((effect) => <p key={effect.key}>{effect.title}: {effect.description} · {formatDateTime(effect.at)}</p>)}</div>}
                   {task.timeBonuses?.length > 0 && <div className="space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200 sm:col-span-2"><p className="font-semibold">Бонусы предметов — уже учтены во времени задания</p>{task.timeBonuses.map((bonus, index) => <p key={index}>{bonus.name}: −{formatSeconds(bonus.seconds)} · {formatDateTime(bonus.createdAt)}</p>)}</div>}
-                  <CodeList title="Основные коды" tone="main" items={task.mainCodes} />
+                  {task.taskType !== 'technical' && (
+                    <CodeList title="Основные коды" tone="main" items={task.mainCodes} />
+                  )}
                   {(task.hasConfiguredBonusCodes || task.bonusCodes?.length > 0) && (
                     <CodeList
                       title="Бонусные коды"
@@ -464,6 +471,8 @@ GameControlTeamStatsModal.propTypes = {
         endedAt: PropTypes.string,
         completedSeconds: PropTypes.number,
         taskDurationSeconds: PropTypes.number,
+        taskType: PropTypes.string,
+        isBonusTask: PropTypes.bool,
         isFailedTask: PropTypes.bool,
         failedByCaptain: PropTypes.bool,
         failedByTimeout: PropTypes.bool,

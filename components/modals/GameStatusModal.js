@@ -93,7 +93,7 @@ const GameStatusModal = ({
           </p>
         </div>
       ) : null}
-      {validationResult ? (
+      {validationResult && (validationResult.hasErrors || !validationResult.warnings?.length) ? (
         <div
           className={`rounded-xl border px-4 py-3 ${
             validationResult.hasErrors
@@ -126,6 +126,16 @@ const GameStatusModal = ({
           ) : null}
         </div>
       ) : null}
+      {validationResult?.warnings?.length > 0 ? (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+          <p className="text-sm font-semibold">
+            Предупреждения о порядке выдачи предметов ({validationResult.warnings.length})
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+            {validationResult.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+          </ul>
+        </div>
+      ) : null}
     </div>
   </Modal>
 )
@@ -150,6 +160,7 @@ GameStatusModal.propTypes = {
   validationResult: PropTypes.shape({
     hasErrors: PropTypes.bool.isRequired,
     errors: PropTypes.arrayOf(PropTypes.string).isRequired,
+    warnings: PropTypes.arrayOf(PropTypes.string),
   }),
   isSaving: PropTypes.bool.isRequired,
   progressMessage: PropTypes.string,

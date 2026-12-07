@@ -1,3 +1,5 @@
+import { isTechnicalTask } from './classicGameRules.js'
+
 const CODE_KIND_ORDER = ['main', 'bonus', 'penalty']
 
 const CODE_KIND_LABELS = {
@@ -31,7 +33,7 @@ const toSortedKinds = (kindsSet) =>
   CODE_KIND_ORDER.filter((kind) => kindsSet.has(kind))
 
 const getTaskCodesByKind = (task) => {
-  const mainCodes = Array.isArray(task?.codes)
+  const mainCodes = !isTechnicalTask(task) && Array.isArray(task?.codes)
     ? task.codes.map((code) => ({ kind: 'main', value: code }))
     : []
 

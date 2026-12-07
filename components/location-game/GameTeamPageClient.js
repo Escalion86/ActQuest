@@ -988,6 +988,9 @@ function GameTeamPage({
   const [isForceClueConfirmOpen, setIsForceClueConfirmOpen] = useState(false)
   const [isFailingTask, setIsFailingTask] = useState(false)
   const [isFailTaskConfirmOpen, setIsFailTaskConfirmOpen] = useState(false)
+  const [completeTaskTarget, setCompleteTaskTarget] = useState(null)
+  const [isCompletingTask, setIsCompletingTask] = useState(false)
+  const [completeTaskError, setCompleteTaskError] = useState('')
   const [isPhotoUploading, setIsPhotoUploading] = useState(false)
   const [photoUploadError, setPhotoUploadError] = useState('')
   const [isGameInfoCollapsed, setIsGameInfoCollapsed] = useState(false)
@@ -1439,6 +1442,7 @@ function GameTeamPage({
 
   const handleSubmit = async (event) => {
     event.preventDefault()
+    if (isCompletingTask) return
     const trimmedAnswer = answer.trim().slice(0, 20)
     if (!trimmedAnswer) return
 
@@ -1664,6 +1668,56 @@ function GameTeamPage({
     if (isFailingTask) return
     setIsFailTaskConfirmOpen(false)
   }, [isFailingTask])
+
+  const handleCompleteTaskRequest = () => {
+    setCompleteTaskError('')
+    setCompleteTaskTarget({
+      taskIndex: taskData.displayMeta?.taskIndex,
+      stageId: taskData.displayMeta?.classic?.stageId,
+    })
+  }
+
+  const handleCompleteTaskCancel = () => {
+    if (!isCompletingTask) setCompleteTaskTarget(null)
+  }
+
+  const handleCompleteTaskConfirm = async () => {
+    if (!completeTaskTarget || isCompletingTask || isTaskRefreshing || isSubmitting) return
+
+    setIsCompletingTask(true)
+    setCompleteTaskError('')
+    try {
+      const response = await fetch('/api/webapp/game-task', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          location,
+          gameId,
+          teamId,
+          testRunId: testRunId || undefined,
+          action: 'completeTask',
+          ...completeTaskTarget,
+        }),
+      })
+
+      const data = await response.json().catch(() => null)
+      if (!response.ok || !data?.success) {
+        throw new Error(data?.error || 'Не удалось завершить задание')
+      }
+
+      setStickyMessages([])
+      setTaskRefreshError(null)
+      setAnswer('')
+      setCompleteTaskTarget(null)
+      updateTaskData(data.data || {})
+    } catch (completeError) {
+      setCompleteTaskError(completeError?.message || 'Не удалось завершить задание')
+    } finally {
+      setIsCompletingTask(false)
+    }
+  }
 
   const submitPhotoAnswerUrl = async (photoUrl) => {
     const response = await fetch('/api/webapp/game-task', {
@@ -1958,6 +2012,7 @@ function GameTeamPage({
   ])
 
   const isBreakState = currentTaskState === 'break'
+  const isTechnicalTask = currentTaskDisplayMeta?.type === 'technical'
   const isBonusTask =
     !isBreakState && Boolean(currentTaskDisplayMeta?.isBonusTask)
   const canCaptainFinishBreak =
@@ -1970,6 +2025,11 @@ function GameTeamPage({
     !isBreakState &&
     !isGameFinished &&
     Boolean(currentCaptainActions?.canFailTask)
+  const canCaptainCompleteTask =
+    currentTaskState === 'active' &&
+    isTechnicalTask &&
+    !isGameFinished &&
+    Boolean(currentCaptainActions?.canTeamCompleteTask)
   const isCompletedState = currentTaskState === 'completed'
   const isGameCompletion = isGameFinished || isCompletedState
   const fallbackTaskHtml = useMemo(
@@ -2175,14 +2235,18 @@ function GameTeamPage({
   const shouldShowGameCompletedBlock = !isStoryGame && isGameCompletion
   const shouldShowCurrentTaskBlock =
     Boolean(
-      resolvedTaskHtml || resolvedTaskText || visibleTaskClues.length > 0 || currentTaskState === 'choosing_variant',
+      resolvedTaskHtml ||
+        resolvedTaskText ||
+        visibleTaskClues.length > 0 ||
+        currentTaskState === 'choosing_variant' ||
+        (currentTaskState === 'active' && isTechnicalTask),
     ) &&
     !shouldShowGameCompletedBlock &&
     !isStoryGame
   const statusNotice = useMemo(() => {
     if (error) return null
     if (!isGameStarted && status === 'active') {
-      return 'Игра ещё не началась. Ожидайте старта организатора.'
+      return 'Игра начнётся только после того, как её запустит организатор.'
     }
     if (isGameFinished && currentTaskState !== 'completed') {
       return 'Игра завершена. Проверьте результаты в кабинете.'
@@ -2883,7 +2947,7 @@ function GameTeamPage({
                     </span>
                   </div>
                 ) : null}
-                {!isBreakState && (acceptedTaskCodes.length > 0 || virtualMainCodesCount > 0) ? (
+                {!isBreakState && !isTechnicalTask && (acceptedTaskCodes.length > 0 || virtualMainCodesCount > 0) ? (
                   <div className="mt-4">
                     <p className="text-sm font-semibold text-slate-700 dark:text-slate-100">
                       Основные коды:
@@ -2998,7 +3062,11 @@ function GameTeamPage({
             {shouldShowAnswerForm ? (
               <section className="p-6 bg-white shadow-lg rounded-3xl dark:bg-slate-900 dark:border dark:border-slate-800 dark:shadow-slate-950/40">
                 <h2 className="text-lg font-semibold text-primary dark:text-white">
-                  {isPhotoGame ? 'Фото-ответ на задание' : 'Ответ на задание'}
+                  {isPhotoGame
+                    ? 'Фото-ответ на задание'
+                    : isTechnicalTask
+                      ? 'Бонусные и штрафные коды'
+                      : 'Ответ на задание'}
                 </h2>
                 {isPhotoGame ? (
                   <div className="flex flex-col gap-4 mt-4">
@@ -3043,13 +3111,15 @@ function GameTeamPage({
                       onChange={(event) =>
                         setAnswer(event.target.value.slice(0, 20))
                       }
-                      placeholder="Введите код или сообщение"
+                      placeholder={isTechnicalTask ? 'Введите код' : 'Введите код или сообщение'}
+                      aria-label={isTechnicalTask ? 'Бонусный или штрафной код' : undefined}
+                      disabled={isCompletingTask}
                       className="w-full px-4 py-3 text-base transition border border-gray-300 rounded-2xl focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-400"
                     />
                     <div className="flex flex-wrap items-center gap-3">
                       <button
                         type="submit"
-                        disabled={isSubmitting || !answer.trim()}
+                        disabled={isSubmitting || isCompletingTask || !answer.trim()}
                         className="px-6 py-3 text-sm font-semibold text-white transition rounded-full bg-primary hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         Отправить
@@ -3077,6 +3147,18 @@ function GameTeamPage({
                   ))}
                 </div>
               </section>
+            ) : null}
+            {canCaptainCompleteTask ? (
+              <div className="flex sm:justify-end">
+                <button
+                  type="button"
+                  onClick={handleCompleteTaskRequest}
+                  disabled={isCompletingTask || isTaskRefreshing || isSubmitting}
+                  className="px-6 py-3 text-sm font-semibold text-white transition rounded-full bg-primary hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  Завершить задание
+                </button>
+              </div>
             ) : null}
           </div>
         </main>
@@ -3239,6 +3321,41 @@ function GameTeamPage({
           максимальное.
         </p>
       </Modal>
+      <Modal
+        isOpen={Boolean(completeTaskTarget)}
+        onClose={handleCompleteTaskCancel}
+        title="Завершить задание?"
+        compactMobile
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={handleCompleteTaskCancel}
+              disabled={isCompletingTask}
+              className="aq-modal-btn aq-modal-btn-secondary"
+            >
+              Продолжить задание
+            </button>
+            <button
+              type="button"
+              onClick={handleCompleteTaskConfirm}
+              disabled={isCompletingTask || isTaskRefreshing || isSubmitting}
+              className="aq-modal-btn aq-modal-btn-primary"
+            >
+              {isCompletingTask ? 'Завершаем…' : 'Да, завершить'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          После подтверждения задание будет засчитано как выполненное.
+        </p>
+        {completeTaskError ? (
+          <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-300">
+            {completeTaskError}
+          </p>
+        ) : null}
+      </Modal>
       <style jsx global>{`
         .aq-task-content a {
           color: #2563eb;
@@ -3327,6 +3444,11 @@ GameTeamPage.propTypes = {
     }),
   ),
   taskDisplayMeta: PropTypes.shape({
+    type: PropTypes.string,
+    taskIndex: PropTypes.number,
+    classic: PropTypes.shape({
+      stageId: PropTypes.string,
+    }),
     taskTheme: PropTypes.string,
     postCompletionTheme: PropTypes.string,
     publicTitle: PropTypes.string,
@@ -3346,6 +3468,7 @@ GameTeamPage.propTypes = {
     forceClueMode: PropTypes.oneOf(['penalty', 'time']),
     nextClueNumber: PropTypes.number,
     canFailTask: PropTypes.bool,
+    canTeamCompleteTask: PropTypes.bool,
   }),
   postCompletionMessage: PropTypes.string,
   error: PropTypes.string,

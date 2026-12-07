@@ -87,6 +87,68 @@ test('applies game codes to the final result without adjusting the task timer', 
   )
 })
 
+test('scores a completed technical task and a technical task that timed out', async () => {
+  const start = new Date('2026-07-15T12:00:00.000Z')
+  const game = {
+    type: 'classic',
+    taskDuration: 300,
+    taskFailurePenalty: 90,
+    tasks: [{
+      title: 'Техническое задание',
+      type: 'technical',
+      bonusCodes: [{ code: 'bonus', bonus: 30 }],
+      penaltyCodes: [{ code: 'penalty', penalty: 20 }],
+    }],
+    result: {
+      teams: [
+        { _id: 'completed', name: 'Завершили' },
+        { _id: 'timed-out', name: 'Не успели' },
+      ],
+      teamsUsers: [{ teamId: 'completed' }, { teamId: 'timed-out' }],
+      gameTeams: [
+        {
+          teamId: 'completed',
+          activeNum: 0,
+          startTime: [start],
+          endTime: [new Date('2026-07-15T12:02:00.000Z')],
+          findedBonusCodes: [['bonus']],
+          findedPenaltyCodes: [['penalty']],
+        },
+        { teamId: 'timed-out', activeNum: 1, startTime: [start], endTime: [null] },
+      ],
+    },
+  }
+
+  const { computed } = await buildGameResultComputed({ game })
+  const completed = computed.teams.find((team) => team.teamId === 'completed')
+  const timedOut = computed.teams.find((team) => team.teamId === 'timed-out')
+
+  assert.equal(completed.taskResults[0].status, 'completed')
+  assert.equal(completed.taskResults[0].isFailedTask, false)
+  assert.equal(completed.taskResults[0].normalizedSeconds, 120)
+  assert.equal(completed.codeBonusSeconds, 30)
+  assert.equal(completed.codePenaltySeconds, 20)
+  assert.equal(completed.failurePenaltySeconds, 0)
+  assert.equal(completed.finalSeconds, 110)
+  assert.equal(timedOut.taskResults[0].isFailedTask, true)
+  assert.equal(timedOut.finalSeconds, 390)
+
+  game.tasks[0].isBonusTask = true
+  const { computed: bonusResult } = await buildGameResultComputed({ game })
+  const completedBonus = bonusResult.teams.find((team) => team.teamId === 'completed')
+  const timedOutBonus = bonusResult.teams.find((team) => team.teamId === 'timed-out')
+
+  assert.equal(completedBonus.taskResults[0].isBonusTask, true)
+  assert.equal(completedBonus.taskResults[0].isFailedTask, false)
+  assert.equal(completedBonus.taskResults[0].normalizedSeconds, 0)
+  assert.equal(completedBonus.codeBonusSeconds, 30)
+  assert.equal(completedBonus.codePenaltySeconds, 20)
+  assert.equal(completedBonus.finalSeconds, -10)
+  assert.equal(timedOutBonus.taskResults[0].isFailedTask, true)
+  assert.equal(timedOutBonus.failurePenaltySeconds, 0)
+  assert.equal(timedOutBonus.finalSeconds, 0)
+})
+
 test('does not apply photo task failure penalty to bonus tasks', async () => {
   const game = {
     type: 'photo',

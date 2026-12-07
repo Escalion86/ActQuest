@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runClassicVariants } from '../server/classicVariantsEngine.js'
 import { getClassicTaskEffectiveElapsedSeconds } from '../helpers/classicGameRules.js'
+import { getClassicItemRouteWarnings } from '../helpers/classicItemRouteWarnings.js'
 import { validateClassicVariants } from '../helpers/classicVariants.js'
 import buildGameResultComputed from '../server/buildGameResultComputed.js'
 import buildGameStartProgressUpdate from '../server/buildGameStartProgressUpdate.js'
@@ -119,6 +120,86 @@ test('проверка сценария отклоняет некорректн�
     assert.ok(validateClassicVariants(game).length > 0)
   }
   assert.deepEqual(validateClassicVariants(makeGame()), [])
+})
+
+const makeTriggerGame = (source = 'item_used') => {
+  const game = makeGame()
+  game.classicTriggers = [{ id: 'hidden', title: 'Открытие тайника', source, itemId: 'clock' }]
+  game.tasks[0].title = 'Выдача предмета'
+  Object.assign(game.tasks[1], {
+    title: 'Скрытый проход',
+    triggerBlocks: [{ id: 'hidden-block', triggerId: 'hidden', contentRich: '<p>Тайник</p>' }],
+  })
+  game.tasks.push({ _id: 'three', stageKey: 'third', title: 'Третье задание', codes: ['third'] })
+  return game
+}
+
+const getHiddenPassageWarnings = (game) => getClassicItemRouteWarnings(game)
+  .filter((warning) => warning.includes('Открытие тайника') && warning.includes('Скрытый проход'))
+
+test('блок по применению предмета проверяет порядок разрешённых этапов активации', () => {
+  const game = makeTriggerGame()
+  game.classicItems[0].effect.allowedStageIds = ['third']
+  const warnings = getHiddenPassageWarnings(game)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /Маховик времени.*позже, чем требуется по маршруту/)
+
+  game.classicItems[0].effect.allowedStageIds = ['first']
+  assert.deepEqual(getHiddenPassageWarnings(game), [])
+})
+
+test('блок всегда можно открыть до нужного этапа, если два более ранних задания выдают предмет по завершении и разрешают применение', () => {
+  const game = makeTriggerGame()
+  const [first, passage, third] = game.tasks
+  delete first.itemRewards
+  first.outcomeRewards = { completed: [{ itemId: 'clock', quantity: 1 }] }
+  third.outcomeRewards = { completed: [{ itemId: 'clock', quantity: 1 }] }
+  game.tasks = [first, third, passage]
+  game.taskDistributionMode = 'random'
+  game.taskDistributionTemplate = [[0, 1], [2]]
+  game.classicItems[0].effect.allowedStageIds = ['first', 'third']
+
+  assert.deepEqual(getHiddenPassageWarnings(game), [])
+})
+
+test('предмет с задания блока нельзя применить на другом задании и вернуться к блоку', () => {
+  const game = makeTriggerGame()
+  const [first, passage] = game.tasks
+  passage.bonusCodes = first.bonusCodes
+  passage.itemRewards = first.itemRewards
+  delete first.itemRewards
+  game.taskDistributionMode = 'random'
+  game.taskDistributionTemplate = [[0], [1, 2]]
+  game.classicItems[0].effect.allowedStageIds = ['third']
+
+  const warnings = getHiddenPassageWarnings(game)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /Маховик времени.*позже, чем требуется по маршруту/)
+})
+
+test('блок по получению предмета учитывает код выбранного варианта задания', () => {
+  const game = makeTriggerGame('item_granted')
+  const [first, passage] = game.tasks
+  const reward = first.itemRewards
+  delete first.itemRewards
+  const withBlock = {
+    id: 'with-block', title: 'Тайный путь',
+    content: { codes: ['primary'], bonusCodes: first.bonusCodes, triggerBlocks: passage.triggerBlocks, itemRewards: reward },
+  }
+  const withoutBlock = {
+    id: 'without-block', title: 'Обычный путь',
+    content: { codes: ['alternative'], bonusCodes: first.bonusCodes },
+  }
+  delete passage.triggerBlocks
+  passage.variantConfig = { enabled: true, mode: 'captain' }
+  passage.variants = [withBlock, withoutBlock]
+
+  assert.deepEqual(getHiddenPassageWarnings(game), [])
+  delete withBlock.content.itemRewards
+  withoutBlock.content.itemRewards = reward
+  const warnings = getHiddenPassageWarnings(game)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /Тайный путь/)
 })
 
 test('повторный старт очищает эффекты предметов, сохраняя ручные корректировки', () => {

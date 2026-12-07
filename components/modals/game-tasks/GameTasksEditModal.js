@@ -40,7 +40,9 @@ const GameTasksEditModal = ({
   handleAddTask,
   handleReorderTask,
   isTaskReorderLocked,
-  startedGameLockedTaskCount,
+  isTaskRemovalLocked,
+  startedTaskIds = [],
+  isTaskCountLocked,
   handleRemoveTask,
   handleTaskFieldChange,
   handleTaskNumberChange,
@@ -77,7 +79,8 @@ const GameTasksEditModal = ({
   const canManageClassic = canManageClassicEditor(currentUserRole)
   const showClassicFeatures = canManageClassic && showClassicItemsAndVariants(selectedGame)
   const variantsLocked = hasClassicVariants(selectedGame) && ['started', 'finished', 'closed'].includes(selectedGame?.status)
-  const canEditSelectedGame = canEditGame && !variantsLocked
+  const canEditSelectedGame = canEditGame && (!variantsLocked || selectedGame?.status === 'started')
+  const canEditTaskSettings = canEditGame && !variantsLocked
   const [expandedCodeAccordions, setExpandedCodeAccordions] = useState(
     () => new Set(),
   )
@@ -164,10 +167,12 @@ const GameTasksEditModal = ({
       if (!targetTaskId || targetTaskId === sourceTaskId) {
         return ''
       }
-      const targetIndex = (selectedGame?.tasks || []).findIndex(
+      const tasks = selectedGame?.tasks || []
+      const sourceIndex = tasks.findIndex((item) => String(item?.id) === sourceTaskId)
+      const targetIndex = tasks.findIndex(
         (item) => String(item?.id) === String(targetTaskId),
       )
-      if (targetIndex < 0 || isTaskReorderLocked(targetIndex)) {
+      if (sourceIndex < 0 || targetIndex < 0 || isTaskReorderLocked(sourceIndex, targetIndex)) {
         return ''
       }
       return String(targetTaskId)
@@ -245,7 +250,7 @@ const GameTasksEditModal = ({
       if (
         sourceIndex < 0 ||
         targetIndex < 0 ||
-        isTaskReorderLocked(targetIndex)
+        isTaskReorderLocked(sourceIndex, targetIndex)
       )
         return
       handleReorderTask(sourceIndex, targetIndex)
@@ -454,6 +459,8 @@ const GameTasksEditModal = ({
 
   const editingTaskIndex = (selectedGame.tasks || []).findIndex((task) => task.id === editingTaskId)
   const editingTask = selectedGame.tasks?.[editingTaskIndex]
+  const draggedTaskIndex = (selectedGame.tasks || []).findIndex((task) => task.id === draggedTaskId)
+  const hasEditingTaskStarted = startedTaskIds?.includes(editingTaskId)
   const openTaskEditor = (id, isNew = false) => {
     if (!isNew) beginTaskEditing()
     taskListFocusRef.current = id
@@ -485,6 +492,9 @@ const GameTasksEditModal = ({
       isExpanded={editing}
       toggleTaskExpansion={openTaskEditor}
       isTaskOrderLocked={isTaskReorderLocked(index)}
+      isTaskDropLocked={draggedTaskIndex >= 0 && isTaskReorderLocked(draggedTaskIndex, index)}
+      isTaskRemovalLocked={isTaskRemovalLocked(index)}
+      isTaskTypeLocked={startedTaskIds?.includes(task.id)}
       canEditSelectedGame={canEditSelectedGame}
       isSaving={isSaving}
       selectedGame={selectedGame}
@@ -708,7 +718,7 @@ const GameTasksEditModal = ({
         />
 
         <ModalSection>
-          {variantsLocked ? <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">Правила игры с вариантами зафиксированы при запуске. Для новой редакции создайте копию игры.</p> : null}
+          {variantsLocked ? <p className="mb-3 text-sm text-amber-700 dark:text-amber-300">Настройки вариантов, предметов и триггеров зафиксированы при запуске.</p> : null}
           {showClassicFeatures && <ClassicItemsSection game={selectedGame} onChange={updateSelectedGame} disabled={!canEditSelectedGame || isSaving || ['started', 'finished', 'closed'].includes(selectedGame?.status)} />}
           {selectedGame.stageId ? (
             <p className="mb-4 rounded-xl border border-amber-300/70 bg-amber-50/90 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-400/50 dark:bg-amber-500/12 dark:text-amber-200">
@@ -726,7 +736,7 @@ const GameTasksEditModal = ({
               onEditingChange={setIsPrequelEditing}
               onSave={(patch) => handleTasksModalPrimaryAction(patch)}
               selectedGame={selectedGame}
-              canEditSelectedGame={canEditSelectedGame}
+              canEditSelectedGame={canEditTaskSettings}
               isSaving={isSaving}
               updateSelectedGame={updateSelectedGame}
               canViewCodePhotos={canViewCodePhotos}
@@ -736,17 +746,16 @@ const GameTasksEditModal = ({
           <h2 className="text-lg font-semibold text-slate-800 dark:text-white">
             Задания
           </h2>
-          {String(selectedGame?.status || '')
-            .trim()
-            .toLowerCase() === 'started' && startedGameLockedTaskCount > 0 ? (
+          {startedTaskIds === null || startedTaskIds.length > 0 ? (
             <p className="mt-2 text-xs text-amber-600 dark:text-amber-300">
-              Первые {startedGameLockedTaskCount}{' '}
-              {startedGameLockedTaskCount === 1
-                ? 'задание уже пройдено'
-                : startedGameLockedTaskCount < 5
-                  ? 'задания уже пройдены'
-                  : 'заданий уже пройдено'}{' '}
-              и не могут менять порядок.
+              {startedTaskIds === null
+                ? 'Порядок заданий станет доступен после загрузки прогресса команд.'
+                : 'Если хотя бы одна команда начала задание, его позиция фиксируется.'}
+            </p>
+          ) : null}
+          {isTaskCountLocked && startedTaskIds !== null && canEditSelectedGame ? (
+            <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+              Состав заданий этой игры зафиксирован.
             </p>
           ) : null}
 
@@ -767,7 +776,7 @@ const GameTasksEditModal = ({
                 if (id) openTaskEditor(id, true)
                 else cancelTaskEditing()
               }}
-              disabled={!canEditSelectedGame || isSaving}
+              disabled={!canEditSelectedGame || isSaving || isTaskCountLocked}
               variant="primary"
             >
               Добавить задание
@@ -791,7 +800,7 @@ const GameTasksEditModal = ({
         >
           К списку заданий
         </CabinetButton>
-        {isDirty && canEditSelectedGame ? (
+        {isDirty && canEditTaskSettings ? (
           <CabinetButton
             onClick={handleTasksModalPrimaryAction}
             disabled={isSaving || !location}
@@ -804,7 +813,7 @@ const GameTasksEditModal = ({
     >
       <PrestartPageEditor
         selectedGame={selectedGame}
-        disabled={!canEditSelectedGame || isSaving}
+        disabled={!canEditTaskSettings || isSaving}
         updateSelectedGame={updateSelectedGame}
       />
     </Modal>
@@ -825,6 +834,17 @@ const GameTasksEditModal = ({
         )}
       </>}
     >
+      {editingTask && canEditSelectedGame ? (
+        <div aria-live="polite">
+          {hasEditingTaskStarted || startedTaskIds === null ? (
+            <p className="mb-4 rounded-xl border border-amber-300/70 bg-amber-50/90 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/50 dark:bg-amber-500/12 dark:text-amber-200">
+              {hasEditingTaskStarted
+                ? 'Хотя бы одна команда уже начала это задание. Изменения могут повлиять на прохождение игры и её результаты.'
+                : 'Прогресс команд пока недоступен. Команды могли уже начать это задание.'}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {editingTask && (
         <div className="mb-5 flex items-center gap-3 sm:gap-6">
           {[
@@ -880,7 +900,7 @@ const GameTasksEditModal = ({
       selectedGame={selectedGame}
       isOpen={isTasksModalOpen && isTaskSettingsModalOpen && !isCopyTasksOpen}
       onClose={() => setIsTaskSettingsModalOpen(false)}
-      canEditSelectedGame={canEditSelectedGame}
+      canEditSelectedGame={canEditTaskSettings}
       isGameClosed={isGameClosed}
       isSaving={isSaving}
       isDirty={isDirty}
@@ -944,7 +964,9 @@ GameTasksEditModal.propTypes = {
   handleAddTask: PropTypes.func.isRequired,
   handleReorderTask: PropTypes.func.isRequired,
   isTaskReorderLocked: PropTypes.func.isRequired,
-  startedGameLockedTaskCount: PropTypes.number,
+  isTaskRemovalLocked: PropTypes.func.isRequired,
+  startedTaskIds: PropTypes.arrayOf(PropTypes.string),
+  isTaskCountLocked: PropTypes.bool.isRequired,
   handleRemoveTask: PropTypes.func.isRequired,
   handleTaskFieldChange: PropTypes.func.isRequired,
   handleTaskNumberChange: PropTypes.func.isRequired,
@@ -980,7 +1002,6 @@ GameTasksEditModal.defaultProps = {
   selectedGame: null,
   isGameClosed: false,
   location: null,
-  startedGameLockedTaskCount: 0,
   canViewCodePhotos: false,
   canViewGameMap: false,
   handleOpenGameMap: undefined,

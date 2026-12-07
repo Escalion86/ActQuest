@@ -1,4 +1,4 @@
-import { normalizeClassicCode, getRequiredMainCodesValidationError } from './classicGameRules.js'
+import { getConfiguredMainCodes, isTechnicalTask, normalizeClassicCode, getRequiredMainCodesValidationError } from './classicGameRules.js'
 import { getTaskTimingErrors } from './taskTiming.js'
 import { getClassicEffectValidationError, getPublicClassicEffect } from './classicItemDefinitions.js'
 import { validateClassicTriggers } from './classicTriggers.js'
@@ -110,6 +110,7 @@ const validateClassicVariantsUnchecked = (game) => {
   const rewards = (content, label) => {
     for (const key of ['completed', 'timeout', 'captain_failed']) quantities(content.itemRewards?.[key], label)
     for (const reward of content.itemRewards?.codes || []) {
+      if (reward.category === 'main' && isTechnicalTask(content)) continue
       const codes = reward.category === 'main' ? content.codes : reward.category === 'bonus' ? content.bonusCodes?.map((c) => c.code) : reward.category === 'penalty' ? content.penaltyCodes?.map((c) => c.code) : []
       if (!(codes || []).some((code) => normalizeClassicCode(code) === normalizeClassicCode(reward.code))) errors.push(`${label}: код награды не найден.`)
       quantities(reward.items, label)
@@ -145,7 +146,7 @@ const validateClassicVariantsUnchecked = (game) => {
         if (!content) { errors.push(`${label}: вариант в условии не найден.`); continue }
         if (rule.type === 'outcome' && !['completed', 'timeout', 'captain_failed'].includes(rule.outcome)) errors.push(`${label}: неверный исход.`)
         if (rule.type === 'code') {
-          const codes = rule.category === 'main' ? content.codes : rule.category === 'bonus' ? content.bonusCodes?.map((c) => c.code) : rule.category === 'penalty' ? content.penaltyCodes?.map((c) => c.code) : []
+          const codes = rule.category === 'main' ? getConfiguredMainCodes(content) : rule.category === 'bonus' ? content.bonusCodes?.map((c) => c.code) : rule.category === 'penalty' ? content.penaltyCodes?.map((c) => c.code) : []
           if (!(codes || []).some((code) => normalizeClassicCode(code) === normalizeClassicCode(rule.code))) errors.push(`${label}: код в условии не найден.`)
         }
       }

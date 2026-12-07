@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { getGameCodesValidationErrors } from '../helpers/gameCodes.js'
 import { resolveParticipationMetricsTransition } from '../helpers/gameParticipation.js'
+import { hasCustomTaskTiming } from '../helpers/taskTiming.js'
 import { buildCompletedParticipationStats, buildParticipationSnapshot } from '../server/buildCompletedParticipationStats.js'
 
 // Выполняем настоящие обработчики; подменяем только авторизацию и инфраструктуру.
@@ -34,13 +36,17 @@ const updateHarness = async (initialGame = historicalGame(), canManage = true) =
   const game = structuredClone(initialGame)
   Object.defineProperty(game, 'toObject', { value: () => structuredClone({ ...game }) })
   const calls = { snapshots: 0, rebuilds: 0, writes: 0, stats: 0, ratings: 0, history: [] }
+  const writeGame = async (update) => {
+    calls.writes += 1
+    Object.assign(game, update)
+    return game
+  }
   const Games = {
     findById: async () => game,
-    findByIdAndUpdate: async (id, update) => {
-      calls.writes += 1
-      Object.assign(game, update)
-      return game
-    },
+    findByIdAndUpdate: (_id, update) => writeGame(update),
+    findOneAndUpdate: (_filter, update) => ({
+      select: () => writeGame(update),
+    }),
   }
   const db = { model: (name) => {
     assert.equal(name, 'Games', 'Восстановление не должно менять живой прогресс команд')
@@ -57,6 +63,8 @@ const updateHarness = async (initialGame = historicalGame(), canManage = true) =
     protectStoryScenarioUpdate: ({ updateData }) => updateData,
     isIndividualGameStart: () => false,
     resolveParticipationMetricsTransition,
+    getGameCodesValidationErrors,
+    hasCustomTaskTiming,
     validateClassicVariants: () => [],
     hasClassicVariants: () => false,
     buildGameResultSnapshots: async () => {

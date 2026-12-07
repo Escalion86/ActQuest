@@ -4,6 +4,9 @@ import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import * as validation from '../helpers/isGameHaveErrors.js'
+import * as itemRouteWarnings from '../helpers/classicItemRouteWarnings.js'
+
+const { getClassicItemRouteWarnings } = itemRouteWarnings
 const require = createRequire(import.meta.url)
 const swc = require('next/dist/build/swc')
 await swc.loadBindings()
@@ -22,6 +25,7 @@ const fixture = async (overrides = {}, rows = [{ _id: 'registration', teamId: 't
   const db = { model: (name) => name === 'Games' ? { findById: () => query(game) } : name === 'GamesTeams' ? { find: () => query(rows) } : { find: () => query([{ _id: 'team', name: 'Искатели' }]) } }
   const route = await load('app/api/[location]/games/check/[id]/route.js', {
     '@helpers/isGameHaveErrors': validation,
+    '@helpers/classicItemRouteWarnings': itemRouteWarnings,
     '@utils/dbConnectGlobal': wrap(async () => db),
     '@helpers/fetchTeamsForCabinet': wrap(async () => [{ id: 'team', name: 'Искатели', membersCount: 4 }]),
     '@server/gameHistory/gameManageAccess': { canManageGame: () => true },
@@ -106,4 +110,112 @@ test('клиентский helper принимает команды и bool help
   assert.match(validation.getGameValidationErrors(game, teams).join(';'), /team.*повреждён/)
   assert.equal(validation.default(game, teams), true)
   assert.deepEqual(validation.getGameValidationErrors({ ...game, taskDistributionMode: 'linear' }, teams), [])
+})
+
+const portalReward = { itemId: 'portal', quantity: 1 }
+const possibleLateDelivery = /может.*(?:позже|поздно)/
+const itemRouteGame = (overrides = {}) => ({
+  type: 'classic',
+  taskDistributionMode: 'linear',
+  classicItems: [{
+    id: 'portal', title: 'Портал', kind: 'unique',
+    effect: { type: 'portal', allowedStageIds: ['exit'] },
+  }],
+  tasks: [
+    { stageKey: 'exit', title: 'Выход', task: 'Найти выход', codes: ['exit'] },
+    {
+      stageKey: 'archive', title: 'Архив', task: 'Открыть архив', codes: ['archive'],
+      itemRewards: { completed: [portalReward] },
+    },
+  ],
+  ...overrides,
+})
+
+test('проверка предупреждает о поздней выдаче в линейной игре и в более позднем блоке', () => {
+  const game = itemRouteGame()
+  const orderedBlocks = { ...game, taskDistributionMode: 'random', taskDistributionTemplate: [[0], [1]] }
+  for (const scenario of [game, orderedBlocks]) {
+    const warnings = getClassicItemRouteWarnings(scenario)
+    assert.equal(warnings.length, 1, JSON.stringify(warnings))
+    assert.match(warnings[0], /Портал/)
+    assert.match(warnings[0], /Выход/)
+    assert.match(warnings[0], /Архив/)
+    assert.match(warnings[0], /позже/)
+    assert.doesNotMatch(warnings[0], possibleLateDelivery)
+  }
+  assert.deepEqual(getClassicItemRouteWarnings({ ...orderedBlocks, taskDistributionTemplate: [[1], [0]] }), [])
+})
+
+test('в одном случайном блоке учитываются назначенный маршрут и индивидуальный шаблон команды', () => {
+  const game = itemRouteGame({ taskDistributionMode: 'random', taskDistributionTemplate: [[0, 1]] })
+  const team = { _id: 'registration', teamId: 'team', name: 'Искатели' }
+  assert.match(getClassicItemRouteWarnings(game).join(' '), possibleLateDelivery)
+  assert.deepEqual(getClassicItemRouteWarnings(game, [{ ...team, taskSequence: [1, 0] }]), [])
+
+  const late = getClassicItemRouteWarnings(game, [{ ...team, taskSequence: [0, 1] }])
+  assert.equal(late.length, 1, JSON.stringify(late))
+  assert.match(late[0], /Искатели/)
+  assert.match(late[0], /позже/)
+  assert.doesNotMatch(late[0], possibleLateDelivery)
+
+  assert.deepEqual(getClassicItemRouteWarnings(game, [{ ...team, taskDistributionTemplate: [[1], [0]] }]), [])
+  assert.match(getClassicItemRouteWarnings(game, [{ ...team, taskDistributionTemplate: [[0], [1]] }]).join(' '), /Искатели/)
+})
+
+test('более ранний источник предмета устраняет предупреждение о порядке выдачи', () => {
+  const game = itemRouteGame({ taskDistributionMode: 'random', taskDistributionTemplate: [[2], [0, 1]] })
+  game.tasks.push({
+    stageKey: 'entrance', title: 'Вход', task: 'Найти вход', codes: ['entrance'],
+    outcomeRewards: { completed: [portalReward] },
+  })
+
+  assert.deepEqual(getClassicItemRouteWarnings(game), [])
+  game.tasks[2].canceled = true
+  assert.match(getClassicItemRouteWarnings(game).join(' '), possibleLateDelivery)
+})
+
+test('на том же задании выдача за исход и последний обязательный код происходит после возможности применения', () => {
+  const game = itemRouteGame()
+  delete game.tasks[1].itemRewards
+  const task = game.tasks[0]
+  task.itemRewards = { completed: [portalReward] }
+  assert.match(getClassicItemRouteWarnings(game).join(' '), /Портал.*позже|позже.*Портал/)
+
+  task.itemRewards = { codes: [{ category: 'main', code: 'exit', items: [portalReward] }] }
+  assert.equal(getClassicItemRouteWarnings(game).length, 1)
+
+  task.codes.push('other')
+  assert.deepEqual(getClassicItemRouteWarnings(game), [])
+})
+
+test('расход при выборе варианта обязателен, а условие о предмете в группе «любое» может быть необязательным', () => {
+  const game = itemRouteGame()
+  game.classicItems[0].effect.allowedStageIds = []
+  const [task] = game.tasks
+  const variant = {
+    id: 'shortcut', title: 'Сокращение', content: { codes: ['shortcut'] },
+    conditions: { mode: 'any', rules: [
+      { type: 'item', itemId: 'portal', quantity: 1 },
+      { type: 'item', itemId: 'portal', quantity: 1, absent: true },
+    ] },
+  }
+  task.variantConfig = { enabled: true, mode: 'auto' }
+  task.variants = [variant]
+
+  assert.deepEqual(getClassicItemRouteWarnings(game), [])
+  variant.consumeItems = [portalReward]
+  assert.match(getClassicItemRouteWarnings(game).join(' '), /Сокращение/)
+})
+
+test('cabinet check сообщает о поздней выдаче предмета команде без блокирующей ошибки', async () => {
+  const game = itemRouteGame({ taskDistributionMode: 'random', taskDistributionTemplate: [[0, 1]] })
+  const result = await fixture(game, [{ _id: 'registration', teamId: 'team', taskSequence: [0, 1] }])
+
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.body.data.errors, [])
+  assert.equal(result.body.data.hasErrors, false)
+  const warnings = result.body.data.warnings.join(' ')
+  for (const text of ['Искатели', 'Портал', 'Выход', 'Архив', 'позже']) {
+    assert.ok(warnings.includes(text), warnings)
+  }
 })

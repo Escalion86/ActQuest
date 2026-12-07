@@ -6,6 +6,7 @@ import { resolveSessionIdentity } from '@server/gameHistory/gameManageAccess'
 import { normalizeMaxTeams } from '@helpers/gameRegistration'
 import { normalizeTaskTheme } from '@helpers/taskThemes'
 import { hasCustomTaskTiming } from '@helpers/taskTiming'
+import { isTechnicalTask, normalizeGameTaskTypes } from '@helpers/classicGameRules'
 import { getGameCodesValidationErrors, normalizeGameCodes } from '@helpers/gameCodes'
 import CRUD from '@server/CRUD'
 import dbConnectGlobal from '@utils/dbConnectGlobal'
@@ -40,6 +41,9 @@ import { resolveParticipationMetricsTransition } from '@helpers/gameParticipatio
 import { isIndividualGameStart } from '@helpers/gameRegistration'
 import { equalGameStageRule, stageRuleFields } from '@server/buildGameStageResult'
 import { getGameStageSummary } from '@server/getGameStageSummaries'
+import { getStartedGameTaskIds, movesStartedGameTask } from '@server/startedGameTasks'
+import { withGameRegistrationLock } from '@server/registerGameTeam'
+import withGameTeamsLocked from '@server/withGameTeamsLocked'
 
 const buildResetPayload = ({
   clearTimeAddings = true,
@@ -75,6 +79,43 @@ const hasResultSnapshots = (result) =>
 
 const hasComputedResult = (result) =>
   result?.computed && typeof result.computed === 'object'
+
+const getTaskRules = (tasks) => tasks.map((task) => ({
+  id: task.id,
+  stageKey: task.stageKey,
+  taskDuration: task.taskDuration,
+  clueIntervals: task.clueIntervals,
+  variantConfig: task.variantConfig,
+  itemRewards: task.itemRewards,
+  outcomeRewards: task.outcomeRewards,
+  triggerBlocks: task.triggerBlocks,
+  variants: (Array.isArray(task.variants) ? task.variants : []).map((value) => {
+    const { content, ...variant } = value || {}
+    return {
+      ...variant,
+      itemRewards: content?.itemRewards ?? null,
+      triggerBlocks: content?.triggerBlocks ?? [],
+    }
+  }),
+})).sort((first, second) => first.id.localeCompare(second.id))
+
+const getTechnicalTaskKeys = (game, taskIds) => {
+  if (game.type !== 'classic') return []
+  return (game.tasks || []).flatMap((task, index) => {
+    const taskKey = String(task._id ?? task.stageKey ?? index).toLowerCase()
+    if (taskIds && !taskIds.has(taskKey)) return []
+    return [
+      ...(isTechnicalTask(task) ? [JSON.stringify([taskKey])] : []),
+      ...(task.variants || [])
+        .filter((variant) => isTechnicalTask(variant?.content))
+        .map((variant) => JSON.stringify([taskKey, variant.id])),
+    ]
+  }).sort()
+}
+
+const changesTechnicalTaskTypes = (before, after, taskIds) =>
+  JSON.stringify(getTechnicalTaskKeys(before, taskIds)) !==
+  JSON.stringify(getTechnicalTaskKeys(after, taskIds))
 
 const isObjectIdLike = (value) =>
   typeof value === 'string' && /^[a-f\d]{24}$/i.test(value.trim())
@@ -686,8 +727,11 @@ const execute = (request, params) =>
           .json({ success: false, error: 'Отсутствуют данные для обновления игры' })
       }
 
-      if (Object.keys(updatePayload).some((key) => key.startsWith('$') || key.includes('.') || ['registrationLock', 'stageId'].includes(key))) {
+      if (Object.keys(updatePayload).some((key) => key.startsWith('$') || key.includes('.') || ['gameProcessLock', 'registrationLock', 'stageId'].includes(key))) {
         return res.status(400).json({ success: false, error: 'Некорректные поля игры' })
+      }
+      if (Object.prototype.hasOwnProperty.call(updatePayload, 'tasks') && !Array.isArray(updatePayload.tasks)) {
+        return res.status(400).json({ success: false, error: 'Задания должны быть списком' })
       }
       if (Object.prototype.hasOwnProperty.call(updatePayload, 'maxTeams')) {
         try { updatePayload.maxTeams = normalizeMaxTeams(updatePayload.maxTeams) } catch (error) {
@@ -935,16 +979,22 @@ const execute = (request, params) =>
           updateData.paymentMode = normalizePaymentMode(updateData.paymentMode)
         }
 
+        const updatedGameType = updateData.type ?? existingGame.type
+        const changesGameTypeWithTechnicalTasks =
+          updatedGameType !== existingGame.type && getTechnicalTaskKeys(existingGame).length > 0
         if (Array.isArray(updateData.tasks)) {
           updateData.tasks = normalizeTaskAgentsForWrite(
-            sanitizeTasksRichContent(updateData.tasks),
+            normalizeGameTaskTypes(sanitizeTasksRichContent(updateData.tasks), updatedGameType),
             allowedAgentIds,
           )
-        } else if (hasAgentsUpdate) {
-          updateData.tasks = normalizeTaskAgentsForWrite(
+        } else if (hasAgentsUpdate || changesGameTypeWithTechnicalTasks) {
+          const tasks = normalizeTaskAgentsForWrite(
             existingGame?.tasks,
             allowedAgentIds,
           )
+          updateData.tasks = changesGameTypeWithTechnicalTasks
+            ? normalizeGameTaskTypes(tasks, updatedGameType)
+            : tasks
         }
 
         const hasTaskDistributionUpdate =
@@ -1093,6 +1143,13 @@ const execute = (request, params) =>
 
         const existingGameData = existingGame.toObject()
         const candidateGame = { ...existingGameData, ...updateData }
+        if (['finished', 'closed'].includes(previousStatus) && !shouldReset &&
+          changesTechnicalTaskTypes(existingGameData, candidateGame)) {
+          return res.status(409).json({
+            success: false,
+            error: 'После завершения игры нельзя менять тип задания.',
+          })
+        }
         const classicErrors = validateClassicVariants(candidateGame)
         if (classicErrors.length) return res.status(400).json({ success: false, error: classicErrors.join(' ') })
         const hasGameCodesUpdate = Object.prototype.hasOwnProperty.call(updateData, 'gameCodes')
@@ -1111,13 +1168,16 @@ const execute = (request, params) =>
           }
         }
         if (['started', 'finished', 'closed'].includes(existingGame.status) && (hasClassicVariants(existingGame) || hasClassicVariants({ ...existingGame.toObject(), ...updateData }) || hasCustomTaskTiming(existingGame) || hasCustomTaskTiming({ ...existingGame.toObject(), ...updateData })) && !shouldReset) {
-          const fields = ['tasks', 'classicItems', 'classicTriggers', 'type', 'taskDuration', 'breakDuration', 'cluesDuration', 'clueIntervals', 'taskDistributionMode']
+          const fields = ['classicItems', 'classicTriggers', 'type', 'taskDuration', 'breakDuration', 'cluesDuration', 'clueIntervals', 'taskDistributionMode']
           const before = normalizeGameForCabinet(existingGame.toObject())
           const after = normalizeGameForCabinet(new Games({ ...existingGame.toObject(), ...updateData }).toObject())
-          // Отмена этапа — оперативное действие, остальные правила неизменяемы.
+          // Отмена этапа и редактирование содержимого не меняют специальные правила live-игры.
           const withoutCancellation = (value) => JSON.stringify(value, (key, entry) => key === 'canceled' ? undefined : entry)
-          const changed = fields.some((key) => Object.prototype.hasOwnProperty.call(updateData, key) && withoutCancellation(after[key]) !== withoutCancellation(before[key]))
-          if (changed) return res.status(409).json({ success: false, error: 'Правила игры с вариантами, триггерами или индивидуальным временем нельзя менять после запуска. Создайте копию игры.' })
+          const changed = fields.some((key) => Object.prototype.hasOwnProperty.call(updateData, key) && withoutCancellation(after[key]) !== withoutCancellation(before[key])) ||
+            (Array.isArray(updateData.tasks) && (previousStatus === 'started'
+              ? withoutCancellation(getTaskRules(after.tasks)) !== withoutCancellation(getTaskRules(before.tasks))
+              : withoutCancellation(after.tasks) !== withoutCancellation(before.tasks)))
+          if (changed) return res.status(409).json({ success: false, error: 'После запуска нельзя менять состав заданий и правила вариантов, предметов, триггеров или индивидуального времени. Если вы меняете код, проверьте, связан ли он с этими правилами.' })
         }
         if (shouldReset) {
           const GamesTeams = db.model('GamesTeams')
@@ -1185,15 +1245,47 @@ const execute = (request, params) =>
 
         const checksGameCodeConflicts = hasGameCodesUpdate || Array.isArray(updateData.tasks) ||
           updateData.classicTriggers !== undefined || updateData.type !== undefined
-        let updatedGame = await Games.findOneAndUpdate({
+        const updateGame = (lockFilter) => Games.findOneAndUpdate({
           _id: id,
+          status: existingGame.status,
           stageId: existingGame.stageId ?? null,
-          registrationLock: null,
-          ...(checksGameCodeConflicts ? { status: existingGame.status, updatedAt: existingGame.updatedAt ?? null } : {}),
+          ...(checksGameCodeConflicts ? { updatedAt: existingGame.updatedAt ?? null } : {}),
+          ...lockFilter,
         }, updateData, {
           returnDocument: 'after',
           runValidators: true,
-        })
+        }).select({ registrationLock: 0, gameProcessLock: 0 })
+        let updatedGame
+        if (Array.isArray(updateData.tasks) && ['active', 'started'].includes(previousStatus)) {
+          updatedGame = await withGameRegistrationLock(
+            { db, gameId: id, stageId: existingGame.stageId ?? null },
+            (_registeredGame, registrationToken) => withGameTeamsLocked({ db, gameId: id }, async ({ game, teams, assertHeld }) => {
+              if (game.status === 'started') {
+                const currentTasks = game.tasks || []
+                const nextTasks = updateData.tasks ?? currentTasks
+                if (movesStartedGameTask(currentTasks, nextTasks, teams)) {
+                  throw Object.assign(new Error('Нельзя перемещать или удалять задание, которое начала хотя бы одна команда.'), { statusCode: 409 })
+                }
+                const startedTaskIds = new Set(getStartedGameTaskIds(currentTasks, teams))
+                if (changesTechnicalTaskTypes(game, { type: updatedGameType, tasks: nextTasks }, startedTaskIds)) {
+                  throw Object.assign(new Error('Нельзя менять тип задания, которое начала хотя бы одна команда.'), { statusCode: 409 })
+                }
+                if (currentTasks.length !== nextTasks.length && teams.some((team) => team.taskSequence?.length)) {
+                  throw Object.assign(new Error('Нельзя менять количество заданий во время игры с распределёнными маршрутами команд.'), { statusCode: 409 })
+                }
+              }
+
+              await assertHeld()
+              return updateGame({
+                'registrationLock.token': registrationToken,
+                'gameProcessLock.token': game.gameProcessLock.token,
+                'gameProcessLock.expiresAt': { $gt: new Date() },
+              })
+            }),
+          )
+        } else {
+          updatedGame = await updateGame({ registrationLock: null })
+        }
 
         if (!updatedGame) {
           return res.status(409).json({ success: false, error: 'Данные игры обновляются. Повторите попытку.' })
@@ -1322,6 +1414,9 @@ const execute = (request, params) =>
 
         return res.status(200).json({ success: true, data: updatedGame })
       } catch (error) {
+        if (error?.statusCode === 409 || error?.registrationStatus === 409) {
+          return res.status(409).json({ success: false, error: error.message })
+        }
         console.error('Failed to update game', {
           error,
           gameId: id,
