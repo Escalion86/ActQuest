@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 import Link from 'next/link'
+import { faTelegram, faWhatsapp } from '@fortawesome/free-brands-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 
 import CabinetLayout from '@components/cabinet/CabinetLayout'
 import CabinetButton from '@components/cabinet/CabinetButton'
@@ -11,6 +13,7 @@ import NoticeBanner from '@components/NoticeBanner'
 import Modal from '@components/Modal'
 import {
   formatGameOrderPhone,
+  getGameOrderMessengerHrefs,
   getGameOrderPhoneHref,
   getGameOrderTelegramHref,
 } from '@helpers/gameOrderContacts'
@@ -370,19 +373,44 @@ const AdminGameOrdersPageClient = ({
     }
   }, [isDeleting, selectedOrder?.id])
 
-  const renderPhoneLink = useCallback((phone, fallback = null) => {
+  const renderPhoneLinks = useCallback((phone, fallback = null) => {
     const formattedPhone = formatGameOrderPhone(phone)
     const phoneHref = getGameOrderPhoneHref(phone)
     if (!formattedPhone || !phoneHref) {
       return fallback
     }
+    const messengers = getGameOrderMessengerHrefs(phone)
     return (
-      <a
-        href={phoneHref}
-        className="font-semibold text-cyan-700 underline-offset-2 hover:underline dark:text-cyan-200"
-      >
-        {formattedPhone}
-      </a>
+      <>
+        <a
+          href={phoneHref}
+          className="font-semibold text-cyan-700 underline-offset-2 hover:underline dark:text-cyan-200"
+        >
+          {formattedPhone}
+        </a>
+        {messengers ? (
+          <span className="inline-flex items-center gap-4 text-sm font-semibold">
+            <a
+              href={messengers.telegram}
+              aria-label={`Написать в Telegram по номеру ${formattedPhone}`}
+              className="inline-flex min-h-8 items-center gap-1.5 text-sky-700 underline-offset-2 hover:underline dark:text-sky-300"
+            >
+              <FontAwesomeIcon icon={faTelegram} aria-hidden="true" />
+              Telegram
+            </a>
+            <a
+              href={messengers.whatsapp}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Написать в WhatsApp по номеру ${formattedPhone}`}
+              className="inline-flex min-h-8 items-center gap-1.5 text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-300"
+            >
+              <FontAwesomeIcon icon={faWhatsapp} aria-hidden="true" />
+              WhatsApp
+            </a>
+          </span>
+        ) : null}
+      </>
     )
   }, [])
 
@@ -524,9 +552,9 @@ const AdminGameOrdersPageClient = ({
                   </CabinetButton>
                 </div>
               </div>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-300">
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-300">
                 <span>Контакт: {order.contactName || 'не указан'}</span>
-                {order.phone ? <span>{renderPhoneLink(order.phone)}</span> : null}
+                {renderPhoneLinks(order.phone)}
                 {order.telegram ? (
                   <span>{renderTelegramLink(order.telegram)}</span>
                 ) : null}
@@ -605,14 +633,12 @@ const AdminGameOrdersPageClient = ({
                   </p>
                 </div>
               </div>
-              <div className="grid gap-3 md:grid-cols-3">
-                <div>
-                  {renderPhoneLink(selectedOrder.phone, 'Телефон не указан')}
-                </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {renderPhoneLinks(selectedOrder.phone, 'Телефон не указан')}
                 <div>
                   {renderTelegramLink(
                     selectedOrder.telegram,
-                    'Telegram не указан',
+                    'Логин Telegram не указан',
                   )}
                 </div>
                 <div>{selectedOrder.email || 'Email не указан'}</div>
