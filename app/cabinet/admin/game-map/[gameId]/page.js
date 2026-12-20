@@ -81,7 +81,8 @@ export default async function AdminGameMapPage({ params, searchParams }) {
   if (!game) notFound()
 
   const sourceTasks = Array.isArray(game.tasks) ? game.tasks : []
-  const tasks = sourceTasks.flatMap(
+  const activeTasks = sourceTasks.filter((task) => task?.canceled !== true)
+  const tasks = activeTasks.flatMap(
     (task, index) => {
       const latitude = task?.coordinates?.latitude
       const longitude = task?.coordinates?.longitude
@@ -124,7 +125,7 @@ export default async function AdminGameMapPage({ params, searchParams }) {
         name: typeof game.name === 'string' ? game.name : 'Без названия',
         taskDistributionMode:
           game.taskDistributionMode === 'random' ? 'random' : 'linear',
-        hasAllTaskCoordinates: tasks.length === sourceTasks.length,
+        hasAllTaskCoordinates: tasks.length === activeTasks.length,
         center,
         tasks,
       }}
