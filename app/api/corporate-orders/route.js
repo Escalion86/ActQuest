@@ -8,6 +8,10 @@ import logSiteEvent from '@helpers/logSiteEvent'
 import { normalizePhoneForSubmit } from '@helpers/phoneInputMask'
 import dbConnectGlobal from '@utils/dbConnectGlobal'
 
+import { limitOrders, verifyOrder, saveOnce } from '../../../server/orderProtection.mjs'
+
+const rejectOrder = ({ status, error }) => NextResponse.json({ success: false, error }, { status })
+
 const MAX_TEXT_LENGTH = 2000
 
 const normalizeString = (value, maxLength = 300) => {
@@ -44,6 +48,8 @@ const resolveSessionUserId = (sessionUser) => {
 }
 
 export async function POST(request) {
+  const limited = limitOrders(request)
+  if (limited) return rejectOrder(limited)
   const rawBody = await request.json().catch(() => ({}))
   const payload =
     rawBody && typeof rawBody === 'object' && rawBody.data
@@ -89,6 +95,9 @@ export async function POST(request) {
     )
   }
 
+  const rejected = await verifyOrder(payload?.captchaToken)
+  if (rejected) return rejectOrder(rejected)
+
   try {
     const db = await dbConnectGlobal()
     if (!db) {
@@ -97,7 +106,7 @@ export async function POST(request) {
 
     const session = await getServerSession(authOptions).catch(() => null)
     const GameOrders = db.model('GameOrders')
-    const doc = await GameOrders.create({
+    const doc = await saveOnce(GameOrders, {
       companyName: normalizeString(payload?.companyName),
       contactName,
       phone,
@@ -115,6 +124,8 @@ export async function POST(request) {
       comment: normalizeString(payload?.comment, MAX_TEXT_LENGTH),
       createdByUserId: resolveSessionUserId(session?.user),
     })
+
+    if (!doc) return rejectOrder({ status: 409, error: 'Такая заявка уже отправлена. Дождитесь ответа организатора.' })
 
     await logSiteEvent({
       db,

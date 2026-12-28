@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { orderCaptcha } from './orderCaptcha'
 import PropTypes from 'prop-types'
 import Link from 'next/link'
 import { formatPhoneInput, normalizePhoneForSubmit } from '@helpers/phoneInputMask'
@@ -34,6 +35,7 @@ const CorporateOrderPageClient = ({
       locationOptions[0]?.value ||
       '',
   }))
+  const captcha = useRef(null)
   const [feedback, setFeedback] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -52,6 +54,7 @@ const CorporateOrderPageClient = ({
 
   const handleSubmit = async (event) => {
     event.preventDefault()
+    if (isSubmitting) return
     setIsSubmitting(true)
     setFeedback(null)
 
@@ -61,6 +64,8 @@ const CorporateOrderPageClient = ({
         throw new Error('Введите номер телефона полностью')
       }
 
+      const captchaToken = await orderCaptcha(captcha.current)
+      if (!captcha.current) return
       const response = await fetch('/api/corporate-orders', {
         method: 'POST',
         headers: {
@@ -69,6 +74,7 @@ const CorporateOrderPageClient = ({
         },
         body: JSON.stringify({
           ...form,
+          captchaToken,
           phone: normalizedPhone || '',
         }),
       })
@@ -220,8 +226,10 @@ const CorporateOrderPageClient = ({
         </label>
       </div>
 
+      <div ref={captcha} />
       {feedback?.message ? (
         <div
+          role="status"
           className={`mt-4 rounded-lg border px-3 py-2 text-sm ${
             feedback.type === 'success'
               ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-100'
